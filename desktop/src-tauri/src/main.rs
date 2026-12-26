@@ -166,16 +166,16 @@ fn set_startup(enabled: bool) -> io::Result<()> {
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let background = std::env::args().any(|argument| argument == "--background");
-    let open = MenuItem::with_id(app, "open", "Agora’yı aç", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Agora’yı aç / Open Agora", true, None::<&str>)?;
     let startup = CheckMenuItem::with_id(
         app,
         "startup",
-        "Windows ile başlat",
+        "Windows ile başlat / Start with Windows",
         true,
         startup_enabled(),
         None::<&str>,
     )?;
-    let quit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Çıkış / Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &startup, &quit])?;
     let mut tray = TrayIconBuilder::new()
         .menu(&menu)
