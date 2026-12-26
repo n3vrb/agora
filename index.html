@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Agora · Fikir masası</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <nav id="nav" aria-label="Sohbetler">
+    <div class="brand">
+      <span class="sun" aria-hidden="true"></span>
+      <div><strong>Agora</strong><small data-label="brand"></small></div>
+      <button class="icon mobile" data-action="close" data-icon="x" data-tip="close"></button>
+    </div>
+    <div class="nav-scroll">
+      <button class="new-group" data-action="new"><span data-icon="plus"></span><span data-label="newGroup"></span></button>
+      <div class="label" data-label="groups"></div>
+      <section id="groups"></section>
+      <div class="label direct-label" data-label="direct"></div>
+      <section id="direct"></section>
+    </div>
+    <div class="nav-tools">
+      <button data-action="characters"><span data-icon="portrait"></span><span data-label="characters"></span></button>
+      <button data-action="settings"><span data-icon="settings"></span><span data-label="settings"></span></button>
+      <button id="theme" class="icon" data-action="theme" data-icon="moon" data-tip="theme"></button>
+    </div>
+  </nav>
+  <button id="scrim" data-action="hideAll" data-tip="close" tabindex="-1" hidden></button>
+  <main>
+    <header>
+      <button id="menu" class="icon" data-action="menu" data-icon="menu" data-tip="chats"></button>
+      <div id="title" class="chat-title"></div>
+      <div class="header-actions">
+        <button id="edit" class="icon" data-action="edit" data-icon="edit" data-tip="editGroup"></button>
+        <button id="toggle-members" class="icon" data-action="members" data-icon="sidebar" data-tip="participants" aria-controls="aside" aria-expanded="true"></button>
+      </div>
+    </header>
+    <div id="feed" role="log" aria-live="polite"></div>
+    <footer>
+      <div id="onboarding"></div>
+      <div id="status" role="status"></div>
+      <form id="composer">
+        <div id="quote"></div>
+        <textarea id="input" rows="1" maxlength="4000"></textarea>
+        <div id="line">
+          <button type="button" data-action="mention" data-tip="mention" class="mention">@</button>
+          <button type="button" data-action="deep" class="deep" data-tip="deep">/detay</button>
+          <div class="composer-spacer"></div>
+          <button id="stop" type="button" data-action="stop" hidden><span data-icon="stop"></span><span data-label="stop"></span></button>
+          <button id="send" type="submit" data-tip="send" data-icon="up"></button>
+        </div>
+      </form>
+      <div class="composer-options">
+        <div class="controls">
+          <button id="auto" type="button" data-action="auto" role="switch" aria-checked="false"><span class="switch"></span><span data-label="auto"></span></button>
+          <select id="limit" hidden></select>
+        </div>
+        <small class="shortcut" data-label="shortcut"></small>
+      </div>
+    </footer>
+  </main>
+  <aside id="aside">
+    <div class="aside-head">
+      <div><h2 data-label="participants"></h2><small id="member-count"></small></div>
+      <button class="icon" data-action="hide" data-icon="x" data-tip="close"></button>
+    </div>
+    <section id="members"></section>
+    <div class="aside-foot"><span data-icon="sparkle"></span><small data-label="fiction"></small></div>
+  </aside>
+  <dialog id="modal" aria-labelledby="modal-title"></dialog>
+</body>
+</html>
