@@ -217,6 +217,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let allowed_url = Arc::clone(&window_url);
     let window = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App(PathBuf::from("index.html")))
         .title("Agora")
+        .disable_drag_drop_handler()
         .inner_size(1170.0, 820.0)
         .min_inner_size(420.0, 520.0)
         .center()

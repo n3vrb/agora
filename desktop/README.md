@@ -4,13 +4,13 @@ Agora’nın Windows x64 sürümü Tauri ve Microsoft Edge WebView2 kullanır. Y
 
 ## Yükleyiciyi derleme
 
-Windows x64 üzerinde PowerShell 7, Python 3.10 veya üzeri, Node.js ve npm, Rust MSVC araç zinciri ve Visual Studio’nun C++ Build Tools bileşenleri gerekir. İlk derleme, paketleme araçları ve bağımlılıklar için internet bağlantısı kullanır.
+Windows x64 üzerinde PowerShell 7, Python 3.11 veya üzeri, Node.js ve npm, Rust MSVC araç zinciri ve Visual Studio’nun C++ Build Tools bileşenleri gerekir. İlk derleme, paketleme araçları (`PyInstaller`, `@tauri-apps/cli`) ve paketlenen Python çalışma zamanı bağımlılıkları (`pypdf 6.19.0`, `Pillow 13.0.0`, `pypdfium2 5.15.2` ve `pypdfium2_raw` PDFium DLL ile lisans metadatası) için internet bağlantısı kullanır ve bunları `desktop/tooling/` altına indirir. Yerel Windows OCR betiği (`backend/ocr.ps1`) de PyInstaller paketine eklenir.
 
 ```powershell
 pwsh -File .\desktop\build.ps1
 ```
 
-Yükleyici `desktop/dist/Agora_1.1.0_x64-setup.exe` yoluna yazılır. Yalnızca uygulama ve yerel hizmetin yürütülebilir dosyalarını derlemek için `-SkipBundle` ekleyin. Bu iki dosya `desktop/work/target/x86_64-pc-windows-msvc/release/` altında birlikte çalışır.
+Yükleyici `desktop/dist/Agora_1.3.0_x64-setup.exe` yoluna yazılır. Yalnızca uygulama ve yerel hizmetin yürütülebilir dosyalarını derlemek için `-SkipBundle` ekleyin. Bu iki dosya `desktop/work/target/x86_64-pc-windows-msvc/release/` altında birlikte çalışır.
 
 ## Kullanım
 

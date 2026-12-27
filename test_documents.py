@@ -91,7 +91,7 @@ class DocumentsTests(unittest.TestCase):
         d_csv = documents.upload(self.data_dir, 'group-1', 'sales.csv', b64(csv_bytes))
 
         for doc in (d_pdf, d_txt, d_md, d_csv):
-            self.assertEqual(set(doc.keys()), {'id', 'name', 'pages', 'chars'})
+            self.assertEqual(set(doc.keys()), {'id', 'name', 'pages', 'chars', 'kind', 'created_at'})
             self.assertIsInstance(doc['id'], str)
             self.assertGreater(doc['chars'], 0)
 
@@ -151,8 +151,8 @@ class DocumentsTests(unittest.TestCase):
         self.assertIn('[battery.pdf | p. 2]', ctx)
         self.assertIn('thermal management', ctx)
 
-    def test_input_size_limit_12mb(self):
-        # 12 MB + 1 byte must be rejected with ValueError('doc_invalid')
+    def test_input_size_limit_50mb(self):
+        # 50 MB + 1 byte must be rejected with ValueError('doc_invalid')
         too_big = b'a' * (documents.MAX_FILE_BYTES + 1)
         with self.assertRaisesRegex(ValueError, '^doc_invalid$'):
             documents.upload(self.data_dir, 'g1', 'big.txt', b64(too_big))
@@ -161,9 +161,9 @@ class DocumentsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '^doc_invalid$'):
             documents.upload(self.data_dir, 'g1', 'huge.txt', 'A' * (documents.MAX_BASE64_CHARS + 4))
 
-        # Exactly 12 MB boundary (using compact valid base64 of exact MAX_FILE_BYTES)
-        exact_12mb = b'x' * documents.MAX_FILE_BYTES
-        raw_decoded = documents._decode_base64(b64(exact_12mb))
+        # Exactly 50 MB boundary (using compact valid base64 of exact MAX_FILE_BYTES)
+        exact_50mb = b'x' * documents.MAX_FILE_BYTES
+        raw_decoded = documents._decode_base64(b64(exact_50mb))
         self.assertEqual(len(raw_decoded), documents.MAX_FILE_BYTES)
 
     def test_malformed_files_and_scanned_pdf_errors(self):
@@ -190,7 +190,7 @@ class DocumentsTests(unittest.TestCase):
             documents.upload(self.data_dir, 'g1', 'corrupt.pdf', b64(b'%PDF-1.7\ncorrupted truncated payload'))
         with self.assertRaisesRegex(ValueError, '^doc_invalid$'):
             documents.upload(self.data_dir, 'g1', 'fake.pdf', b64(b'Not actually a PDF file'))
-        with self.assertRaisesRegex(ValueError, '^doc_invalid$'):
+        with self.assertRaisesRegex(ValueError, '^doc_protected$'):
             encrypted_pdf = make_text_pdf(['Secret page'], password='secret-password')
             documents.upload(self.data_dir, 'g1', 'locked.pdf', b64(encrypted_pdf))
         with self.assertRaisesRegex(ValueError, '^doc_invalid$'):

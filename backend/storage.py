@@ -49,6 +49,7 @@ class Store:
         with self.connection() as conn:
             conn.execute('CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), content TEXT NOT NULL)')
             conn.execute('CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, group_id TEXT NOT NULL, content TEXT NOT NULL)')
+            conn.execute('CREATE TABLE IF NOT EXISTS notes (group_id TEXT PRIMARY KEY, upto INTEGER NOT NULL, text TEXT NOT NULL)')
             conn.execute('CREATE INDEX IF NOT EXISTS group_messages ON messages (group_id, id)')
             conn.execute('BEGIN IMMEDIATE')
             if conn.execute('SELECT id FROM settings WHERE id = 1').fetchone() is None:
@@ -58,6 +59,10 @@ class Store:
                     rows = self.legacy_messages(snapshot, {g['id'] for g in state['groups']})
                     conn.executemany('INSERT INTO messages (group_id, content) VALUES (?, ?)', rows)
                 conn.execute('INSERT INTO settings (id, content) VALUES (1, ?)', (json.dumps(state, ensure_ascii=False),))
+            if conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'seen'").fetchone() is None:
+                # Tables that existed before unread counts were kept start out as read.
+                conn.execute('CREATE TABLE seen (group_id TEXT PRIMARY KEY, count INTEGER NOT NULL)')
+                conn.execute('INSERT INTO seen (group_id, count) SELECT group_id, COUNT(*) FROM messages GROUP BY group_id')
 
     @contextmanager
     def connection(self):
@@ -135,7 +140,45 @@ class Store:
                 'SELECT content FROM messages WHERE group_id = ? ORDER BY id', (group_id,),
             )]
 
-    def append(self, group_id, message):
+    def notes(self, group_id):
         with self.connection() as conn:
-            conn.execute('INSERT INTO messages (group_id, content) VALUES (?, ?)',
-                         (group_id, json.dumps(message, ensure_ascii=False)))
+            row = conn.execute('SELECT upto, text FROM notes WHERE group_id = ?', (group_id,)).fetchone()
+        return row or (0, '')
+
+    def save_notes(self, group_id, upto, text):
+        with self.connection() as conn:
+            conn.execute('INSERT INTO notes (group_id, upto, text) VALUES (?, ?, ?) '
+                         'ON CONFLICT(group_id) DO UPDATE SET upto = excluded.upto, text = excluded.text',
+                         (group_id, upto, text))
+
+    def append(self, group_id, *messages):
+        with self.connection() as conn:
+            conn.executemany('INSERT INTO messages (group_id, content) VALUES (?, ?)',
+                             [(group_id, json.dumps(message, ensure_ascii=False)) for message in messages])
+
+    def replace(self, group_id, at, message):
+        with self.connection() as conn:
+            conn.execute('UPDATE messages SET content = ? WHERE id = '
+                         '(SELECT id FROM messages WHERE group_id = ? ORDER BY id LIMIT 1 OFFSET ?)',
+                         (json.dumps(message, ensure_ascii=False), group_id, at))
+
+    def mark_seen(self, group_id, count):
+        with self.connection() as conn:
+            conn.execute('INSERT INTO seen (group_id, count) VALUES (?, ?) '
+                         'ON CONFLICT(group_id) DO UPDATE SET count = MAX(count, excluded.count)', (group_id, count))
+
+    def overview(self, group_ids):
+        """Message count, unread replies and the last message of each group."""
+        result = {}
+        with self.connection() as conn:
+            seen = dict(conn.execute('SELECT group_id, count FROM seen'))
+            for k in group_ids:
+                count = conn.execute('SELECT COUNT(*) FROM messages WHERE group_id = ?', (k,)).fetchone()[0]
+                fresh = [json.loads(row[0]) for row in conn.execute(
+                    'SELECT content FROM messages WHERE group_id = ? ORDER BY id LIMIT -1 OFFSET ?', (k, seen.get(k, 0)))]
+                last = fresh[-1] if fresh else None
+                if last is None and count:
+                    last = json.loads(conn.execute(
+                        'SELECT content FROM messages WHERE group_id = ? ORDER BY id DESC LIMIT 1', (k,)).fetchone()[0])
+                result[k] = dict(count=count, unread=sum(message['i'] >= 0 for message in fresh), last=last)
+        return result

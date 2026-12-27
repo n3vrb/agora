@@ -1,0 +1,70 @@
+/* Table memory: pinned bar and dialog. */
+#memory-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 clamp(4px, 2.2vw, 33px);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+#memory-bar .memory-bar-open { flex: 1; min-width: 0; justify-content: flex-start; gap: 10px; text-align: left; font-size: 13px; }
+#memory-bar svg { width: 16px; height: 16px; color: var(--accent); }
+.memory-bar-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.memory-bar-count { flex: none; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--soft); color: var(--accent); font-size: 12px; font-weight: 700; text-align: center; }
+#memory-bar .memory-bar-hide svg { color: var(--muted); }
+
+dialog.memory-modal { width: min(600px, calc(100% - 20px)); }
+.memory-modal .modal-head h2 { font-size: 24px; }
+.memory-modal .modal-content { padding-top: 0; padding-bottom: 0; }
+.memory-loading { margin: 22px 0; color: var(--muted); }
+.memory { padding-bottom: 20px; }
+.memory-lead { margin: 14px 0 0; color: var(--muted); font-size: 13px; }
+.memory-section { padding: 20px 0 4px; }
+.memory-section + .memory-section { border-top: 1px solid var(--line); margin-top: 14px; }
+.memory-section h3 { font-size: 18px; margin-bottom: 4px; }
+.memory-n { margin-left: 6px; color: var(--muted); font: 12px var(--body); letter-spacing: 0; }
+.memory-help, .memory-empty, .memory-status { margin: 0 0 9px; color: var(--muted); font-size: 13px; }
+.memory textarea { display: block; line-height: 1.5; min-height: 70px; }
+.memory textarea::placeholder { color: var(--muted); opacity: .75; }
+.memory-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-height: 44px; margin-top: 4px; }
+.memory-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.memory-count.over { color: var(--accent); font-weight: 700; }
+.memory-state { flex: 1; min-width: 0; margin-left: 4px; color: var(--muted); font-size: 12px; }
+.memory .form-error { margin: 4px 0; font-size: 13px; }
+
+.memory-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.memory-pin { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 4px; }
+.memory-pin-go { flex: 1; min-width: 0; flex-direction: column; align-items: stretch; gap: 1px; text-align: left; background: var(--card); border-color: var(--line); }
+.memory-pin-go:hover { border-color: var(--accent); }
+.memory-pin-meta { font-size: 12px; color: var(--muted); }
+.memory-pin-meta strong { color: var(--accent); }
+.memory-pin-meta time { margin-left: 6px; }
+.memory-pin-text, .memory-summary { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.memory-pin-text { -webkit-line-clamp: 2; font-size: 14px; }
+
+.memory-file { padding: 8px 0 2px; }
+.memory-file + .memory-file { border-top: 1px dashed var(--line); }
+.memory-file-name { display: block; margin-bottom: 3px; font-size: 14px; overflow-wrap: anywhere; }
+.memory-summary { -webkit-line-clamp: 3; margin: 0; white-space: pre-line; font-size: 13.5px; }
+.memory-summary.open { display: block; }
+.memory-status { margin: 0; }
+.memory-file-actions { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -8px; }
+.memory .memory-link { min-height: 36px; padding: 4px 8px; color: var(--accent); font-size: 13px; font-weight: 600; }
+.memory .memory-expand { margin-left: -8px; color: var(--muted); }
+.memory .memory-link.armed { background: var(--active); }
+
+.memory-guard { position: sticky; bottom: 0; margin: 0 -22px; padding: 12px 22px; border-top: 1px solid var(--accent); background: var(--card); box-shadow: 0 -8px 24px var(--shadow); }
+.memory-guard p { margin: 0 0 8px; font-weight: 650; }
+.memory-guard div { display: flex; flex-wrap: wrap; gap: 7px; }
+
+.message.memory-flash .bubble { outline: 2px solid var(--accent); outline-offset: 2px; animation: memory-flash 2.2s ease-out; }
+@keyframes memory-flash { 0%, 55% { outline-color: var(--accent); } 100% { outline-color: transparent; } }
+
+@media (max-width: 420px) {
+  .memory-guard { margin-inline: -14px; padding-inline: 14px; }
+  .memory-guard div button { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .message.memory-flash .bubble { animation: none; }
+}

@@ -1,4 +1,5 @@
 """Explicit model selection and provider adapters."""
+import base64
 from contextlib import contextmanager
 import json
 import os
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from urllib.error import URLError
 from urllib.request import HTTPSHandler, HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
@@ -23,6 +25,7 @@ PROVIDERS = {
     'openrouter': ('OpenRouter', 'optional', []),
 }
 OPTIONAL = {'copilot', 'openrouter'}
+VISION_FAMILIES = {'codex', 'claude', 'gemini', 'ollama', 'openrouter'}
 TOKEN = r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}'
 MODELS = re.compile(
     rf'(?:codex|claude|copilot)(?::{TOKEN})?|gemini:gemini-{TOKEN}|'
@@ -42,6 +45,9 @@ LOGIN_ARGS = {
 GENERATION_TIMEOUT = 150
 PROCESS_START_LOCK = threading.Lock()
 LOGIN_PROCESSES = {}
+AUTH_TTL = 300
+AUTH_OK = {}
+CODEX_APP = []
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -55,6 +61,11 @@ REMOTE_HTTPS = build_opener(HTTPSHandler(), NoRedirect())
 
 def family_of(model):
     return model.partition(':')[0]
+
+
+def supports_vision(model):
+    return (isinstance(model, str) and MODELS.fullmatch(model) is not None
+            and family_of(model) in VISION_FAMILIES)
 
 
 def allowed_model(model, settings):
@@ -103,6 +114,15 @@ def command(family):
 
 
 def windows_codex():
+    # Asking PowerShell for the app's folder takes about a second, so reuse it while the file exists.
+    if CODEX_APP and Path(CODEX_APP[0]).is_file():
+        return list(CODEX_APP)
+    found = find_windows_codex()
+    CODEX_APP[:] = found or []
+    return found
+
+
+def find_windows_codex():
     windows = Path(os.environ.get('SystemRoot', r'C:\Windows'))
     powershell = windows / 'System32' / 'WindowsPowerShell' / 'v1.0' / 'powershell.exe'
     query = "(Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1).InstallLocation"
@@ -195,6 +215,18 @@ def auth_status(family, args):
     return report.get('loggedIn') is True and method in ('claude.ai', 'oauth')
 
 
+def signed_in(family, args):
+    """Check the sign-in, trusting a successful check for a few minutes."""
+    checked = AUTH_OK.get(family)
+    if checked is not None and time.monotonic() - checked < AUTH_TTL:
+        return True
+    if auth_status(family, args) is not True:
+        AUTH_OK.pop(family, None)
+        return False
+    AUTH_OK[family] = time.monotonic()
+    return True
+
+
 def login_command(family):
     entry = LOGIN_ARGS.get(family)
     return ' '.join([entry[0], *entry[1]]) if entry else None
@@ -270,40 +302,110 @@ def status(settings, selected, *, probe_auth=True):
     return dict(providers=services, selected=selected)
 
 
-def infer(model, prompt, settings, lock, is_active, run):
+def _encode_image(image):
+    return base64.b64encode(image).decode('ascii')
+
+
+def _normalize_images(images):
+    if images is None:
+        return []
+    if isinstance(images, (bytes, bytearray, str)) or not isinstance(images, (list, tuple)):
+        raise ValueError('invalid')
+    normalized = []
+    for image in images:
+        if not isinstance(image, (bytes, bytearray)) or not image:
+            raise ValueError('invalid')
+        normalized.append(bytes(image))
+    return normalized
+
+
+def _parse_claude_stream(out):
+    for raw in reversed(out.splitlines()):
+        try:
+            event = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or event.get('type') != 'result':
+            continue
+        if event.get('is_error'):
+            raise ValueError('model_failed')
+        subtype = event.get('subtype')
+        if subtype is not None and subtype != 'success':
+            raise ValueError('model_failed')
+        result = event.get('result')
+        if isinstance(result, str):
+            return result.strip()
+        raise ValueError('model_failed')
+    raise ValueError('model_failed')
+
+
+def infer(model, prompt, settings, lock, is_active, run, images=None):
     if not model:
         raise ValueError('model_unselected')
     if not allowed_model(model, settings):
         raise ValueError('model_disabled')
+    image_list = _normalize_images(images)
+    if image_list and not supports_vision(model):
+        raise ValueError('vision_unsupported')
     family, _, variant = model.partition(':')
     if family == 'ollama':
-        result = json_url(LOCAL_HTTP, 'http://127.0.0.1:11434/api/generate',
-                          dict(model=variant, prompt=prompt, stream=False, think=False,
-                               options=dict(num_predict=800)))
+        with lock:
+            if not is_active():
+                return ''
+        body = dict(model=variant, prompt=prompt, stream=False, think=False,
+                    options=dict(num_predict=800))
+        if image_list:
+            body['images'] = [_encode_image(image) for image in image_list]
+        result = json_url(LOCAL_HTTP, 'http://127.0.0.1:11434/api/generate', body)
         return result['response'].strip()
     if family == 'openrouter':
         key = os.environ.get('OPENROUTER_API_KEY')
         if not key:
             raise ValueError('model_auth')
+        with lock:
+            if not is_active():
+                return ''
+        if image_list:
+            content = [dict(type='text', text=prompt)] + [
+                dict(type='image_url',
+                     image_url=dict(url='data:image/jpeg;base64,' + _encode_image(image)))
+                for image in image_list
+            ]
+        else:
+            content = prompt
         result = json_url(REMOTE_HTTPS, 'https://openrouter.ai/api/v1/chat/completions',
-                          dict(model=variant, messages=[dict(role='user', content=prompt)], max_tokens=800),
+                          dict(model=variant, messages=[dict(role='user', content=content)], max_tokens=800),
                           {'Authorization': 'Bearer ' + key})
         return result['choices'][0]['message']['content'].strip()
 
     args = command(family)
     if not args:
         raise ValueError('model_missing')
+    args = list(args)
     if family in LOGIN_ARGS:
         with lock:
             if not is_active():
                 return ''
-            if auth_status(family, args) is not True:
-                raise ValueError('model_auth')
+        # Outside the lock, so characters replying at the same time don't wait for each other.
+        if not signed_in(family, args):
+            raise ValueError('model_auth')
     payload = prompt.encode('utf-8')
     if family == 'claude':
         args += ['-p', '--model', variant or 'sonnet', '--tools', '', '--strict-mcp-config',
                  '--no-session-persistence', '--disable-slash-commands', '--setting-sources', '']
+        if image_list:
+            args += ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']
+            content = [dict(type='text', text=prompt)] + [
+                dict(type='image', source=dict(type='base64', media_type='image/jpeg',
+                                               data=_encode_image(image)))
+                for image in image_list
+            ]
+            payload = (json.dumps(dict(type='user',
+                                       message=dict(role='user', content=content))) + '\n').encode('utf-8')
     elif family == 'gemini':
+        if image_list:
+            from . import agy_images
+            return agy_images.infer(variant, prompt, image_list, lock, is_active, run)
         args += ['--mode', 'plan', '--sandbox', '--no-server', '--disable-slash-commands',
                  '--model', variant, '--input-format', 'stream-json',
                  '--output-format', 'stream-json', '-p', '']
@@ -313,15 +415,23 @@ def infer(model, prompt, settings, lock, is_active, run):
         if variant:
             args += ['--model', variant]
         payload = b''
-    else:
-        args += ['exec', '--ignore-user-config', '--ignore-rules', '--no-subagents', '--web-search', 'disabled',
-                 '--ephemeral', '--sandbox', 'read-only', '--skip-git-repo-check', '--effort', 'low',
-                 '-c', 'features.shell_tool=false']
-        if variant:
-            args += ['-m', variant]
-        args += ['-']
 
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        if family == 'codex':
+            args += ['exec', '--ignore-user-config', '--ignore-rules', '--no-subagents', '--web-search', 'disabled',
+                     '--ephemeral', '--sandbox', 'read-only', '--skip-git-repo-check']
+            if image_list:
+                with lock:
+                    if not is_active():
+                        return ''
+                for index, image in enumerate(image_list, 1):
+                    image_path = Path(folder) / f'image-{index}.jpg'
+                    image_path.write_bytes(image)
+                    args += ['--image', str(image_path)]
+            args += ['--effort', 'low', '-c', 'features.shell_tool=false']
+            if variant:
+                args += ['-m', variant]
+            args += ['-']
         with lock:
             if not is_active():
                 return ''
@@ -334,6 +444,7 @@ def infer(model, prompt, settings, lock, is_active, run):
                 process.communicate()
                 raise ValueError('model_timeout') from error
             if process.returncode:
+                AUTH_OK.pop(family, None)
                 raise ValueError('model_failed')
     if family == 'gemini':
         for raw in reversed(out.splitlines()):
@@ -344,4 +455,6 @@ def infer(model, prompt, settings, lock, is_active, run):
             if event.get('event') == 'result' and not event['result'].get('error'):
                 return event['result']['response'].strip()
         raise ValueError('model_failed')
+    if family == 'claude' and image_list:
+        return _parse_claude_stream(out)
     return out.decode('utf-8').strip()

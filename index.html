@@ -9,6 +9,8 @@
   <script src="app.js" defer></script>
   <link rel="stylesheet" href="doc-ui.css">
   <script src="doc-ui.js" defer></script>
+  <link rel="stylesheet" href="memory-ui.css">
+  <script src="memory-ui.js" defer></script>
 </head>
 <body>
   <nav id="nav" aria-label="Sohbetler">
@@ -32,17 +34,21 @@
   </nav>
   <button id="scrim" data-action="hideAll" data-tip="close" tabindex="-1" hidden></button>
   <main>
+    <div id="chat-drop-overlay" class="chat-drop-overlay" hidden aria-hidden="true"></div>
     <header>
       <button id="menu" class="icon" data-action="menu" data-icon="menu" data-tip="chats"></button>
       <div id="title" class="chat-title"></div>
       <div class="header-actions">
         <button id="quota-quick" data-action="setting-tab" data-n="usage" data-tip="usage" data-icon="chart" class="icon"></button>
+        <button id="memory" class="icon" data-action="memory" data-icon="book" data-tip="tableMemory" hidden></button>
         <button id="edit" class="icon" data-action="edit" data-icon="edit" data-tip="editGroup"></button>
         <button id="toggle-members" class="icon" data-action="members" data-icon="sidebar" data-tip="participants" aria-controls="aside" aria-expanded="true"></button>
       </div>
     </header>
     <div id="feed" role="log" aria-live="polite"></div>
+    <div id="typing-live" class="sr-only" role="status"></div>
     <footer>
+      <button id="jump-new" type="button" data-action="below" hidden></button>
       <div id="onboarding"></div>
       <div id="status" role="status"></div>
       <form id="composer">
@@ -51,6 +57,7 @@
         <div id="line">
           <button type="button" data-action="mention" data-tip="mention" class="mention">@</button>
           <button type="button" data-action="deep" class="deep" data-tip="deep">/detay</button>
+          <button type="button" id="vote" data-action="vote" class="deep" data-tip="vote">/oyla</button>
           <div class="composer-spacer"></div>
           <button id="stop" type="button" data-action="stop" hidden><span data-icon="stop"></span><span data-label="stop"></span></button>
           <button id="send" type="submit" data-tip="send" data-icon="up"></button>

@@ -31,6 +31,21 @@ const copy = {
   fromList: ['Listeden model seç', 'Choose a listed model'],
   customModel: ['Model kimliği', 'Model ID'],
   modelHint: ['Seçim karakterin tüm sohbetleri için geçerli.', 'This choice applies to the character in every conversation.'],
+  characterModels: ['Karakter modelleri', 'Character models'],
+  visionModel: ['Görsel inceleme modeli', 'Vision model'],
+  visionModelAuto: ['Otomatik', 'Auto'],
+  visionModelAutoFull: ['Otomatik (en uygun model)', 'Auto (best available model)'],
+  visionModelDesc: [
+    'Eklenen görselleri ve ekran görüntülerini incelemek için tercih edilen model. Otomatik seçiliyken uygun bir model kendiliğinden seçilir. GitHub Copilot görsel inceleme için kullanılmaz.',
+    'Preferred model for inspecting attached images and screenshots. Auto picks a suitable model automatically. GitHub Copilot is excluded from vision.'
+  ],
+  visionModelHint: [
+    'Görseller Gönder’e basana kadar buluta gönderilmez. Sohbette /incele veya "@Feynman sen de bir incele" yazarak tek bir karakterin doğrudan incelemesini isteyebilirsin.',
+    'Visuals stay local until you press Send. In chat, use /incele or "@Feynman sen de bir incele" to ask a specific character to inspect directly.'
+  ],
+  visionModelsRefresh: ['Görsel modellerini yenile', 'Refresh vision models'],
+  visionCopilotExcluded: ['GitHub Copilot görsel inceleme için desteklenmez.', 'GitHub Copilot is not supported for vision.'],
+  attachmentOnly: ['Ek', 'Attachment'],
   modelSetup: ['Sohbete başlamak için bir model bağla.', 'Connect a model to start chatting.'],
   setup: ['Kuruluma başla', 'Set up models'],
   setupTitle: ['Kendi hesabınla bağlan', 'Connect with your own account'],
@@ -77,6 +92,17 @@ const copy = {
   importFile: ['Karakter JSON dosyası', 'Character JSON file'],
   member: ['karakter', 'character'], members: ['karakter', 'characters'],
   everyone: ['Herkes', 'Everyone'], mentionWho: ['Kime söz verelim?', 'Who should speak?'],
+  typingMany: ['yazıyor…', 'are writing…'],
+  today: ['Bugün', 'Today'], yesterday: ['Dün', 'Yesterday'],
+  react: ['Tepki ver', 'React'], pin: ['Sabitle', 'Pin'], unpin: ['Sabitlemeyi kaldır', 'Unpin'],
+  messageTools: ['Mesaj işlemleri', 'Message actions'], tableMemory: ['Masa hafızası', 'Table memory'],
+  vote: ['Masada oylama başlat', 'Ask the table to vote'], tally: ['Oylama sonucu', 'Vote result'],
+  unread: ['okunmamış', 'unread'], newBelow: ['yeni mesaj', 'new message'], newBelowMany: ['yeni mesaj', 'new messages'],
+  notify: ['Bildirimler', 'Notifications'],
+  notifyHint: ['Pencere gizliyken yeni mesajları bildir.', 'Tell me about new messages while the window is hidden.'],
+  notifyAsking: ['İzin bekleniyor…', 'Waiting for permission…'],
+  notifyDenied: ['Bildirim izni verilmedi. Tarayıcı ya da Windows bildirim ayarlarından izin verip yeniden dene.', 'Permission was not granted. Allow notifications in the browser or Windows settings, then try again.'],
+  notifyUnavailable: ['Bu pencere bildirim göstermeyi desteklemiyor. Sekme başlığındaki sayaç çalışmaya devam eder.', 'This window cannot show notifications. The counter in the title still works.'],
   emptyTitle: ['Masada ne var?', 'What’s on the table?'],
   emptyCopy: ['Bir fikir ortaya at ya da @ ile sözü birine ver.', 'Bring an idea to the table or use @ to invite someone to speak.'],
   directCopy: ['Bu sohbet yalnızca bu karakterle aranızda kalır.', 'A separate conversation with this character.'],
@@ -107,6 +133,10 @@ const paths = {
   history:'M3 12a9 9 0 1 1 2 6M3 5v7h7m2-5v5l3 2',
   chart:'M4 5v15h16M8 16v-4m4 4V8m4 8v-6',
   plug:'M9 3v5m6-5v5M6 8h12m-1 0v4a5 5 0 0 1-10 0V8m5 9v4',
+  smile:'M12 3a9 9 0 1 0 .01 0M8.5 14.5q3.500 3 7 0M9 9.5v.5m6-.5v.5',
+  pin:'M9 3h6l-1 6 4 4H6l4-4ZM12 13v8',
+  book:'M12 6c-2-2-6-2-8-1v14c2-1 6-1 8 1 2-2 6-2 8-1V5c-2-1-6-1-8 1Zm0 0v14',
+  down:'M12 5v14m-6-6 6 6 6-6',
   chevron:'m9 6 6 6-6 6', stop:'M6 6h12v12H6z',
   compass:'M12 3a9 9 0 1 0 .01 0M15 9l-2 4-4 2 2-4z',
   bolt:'m13 2-8 12h7l-1 8 8-12h-7z',
@@ -125,8 +155,12 @@ const navIcons = ['temple', 'moon', 'idea', 'compass', 'bolt', 'lab'];
 
 const modal = $('modal'), feed = $('feed'), input = $('input'), status = $('status');
 let language = 'tr', state = null, group = null, history = [], quoted = null;
-let epoch = 0, busy = false, loading = false, providerData = null, settingsTab = 'connections';
+let epoch = 0, busy = false, loading = false, providerData = null, monitorModels = [], settingsTab = 'connections';
 const drafts = new Map();
+const EMOJIS = ['👍', '❤️', '😂', '🤔', '😮', '👎'];
+const writing = new Set(), rows = new Map(), pending = [], inFlightDocs = new Set();
+let sendChain = Promise.resolve(), overview = {}, overviewTimer = 0, overviewSeq = 0, seenSent = '';
+let unseenBelow = 0, hiddenCount = 0, stick = true, typingShown = '';
 
 const tr = key => copy[key]?.[language === 'en' ? 1 : 0] ?? key;
 const starter = index => copy.starters[index][language === 'en' ? 1 : 0];
@@ -143,6 +177,11 @@ const role = id => {
   return language === 'en' && value === defaultsTr[id] ? defaultsEn[id] : value;
 };
 const model = id => state?.models?.[id] ?? null;
+const visionModel = () => typeof state?.vision_model === 'string' ? state.vision_model.trim() : '';
+const isCopilotModel = value => {
+  const clean = String(value ?? '').trim().toLowerCase();
+  return clean === 'copilot' || clean.startsWith('copilot:');
+};
 const family = value => value?.split(':')[0];
 const provider = value => providerNames[family(value)] ?? family(value) ?? tr('noModel');
 const modelLabel = value => value ? provider(value) + (value.includes(':') ? ' · ' + value.slice(value.indexOf(':') + 1) : '') : tr('noModel');
@@ -169,7 +208,7 @@ async function api(action, data = {}) {
 
 function applyLanguage() {
   document.documentElement.lang = language;
-  document.title = 'Agora · ' + tr('brand');
+  updateTitle();
   document.querySelectorAll('[data-label]').forEach(el => { el.textContent = tr(el.dataset.label); });
   document.querySelectorAll('[data-tip]').forEach(el => {
     el.title = tr(el.dataset.tip);
@@ -178,6 +217,8 @@ function applyLanguage() {
   $('nav').setAttribute('aria-label', tr('chats'));
   input.placeholder = tr('typeHere');
   input.setAttribute('aria-label', tr('message'));
+  $('vote').textContent = language === 'en' ? '/vote' : '/oyla';
+  $('stop').setAttribute('aria-label', tr('stop'));
   $('limit').setAttribute('aria-label', tr('limit'));
   applyTheme();
 }
@@ -192,11 +233,15 @@ function useState(next) {
   group = state.groups.find(item => item.id === group?.id) ?? group;
   language = state.language === 'en' ? 'en' : 'tr';
   applyLanguage();
+  window.agoraDocs?.render?.();
 }
 async function reloadState() {
   useState(await api('state'));
   draw();
-  timeline(false);
+  // Names and avatars may have changed: rebuild each message in place.
+  rows.forEach(row => { row.sig = ''; });
+  typingShown = '';
+  timeline();
 }
 function setModal(title, body, cls = '') {
   modal.className = cls;
@@ -225,23 +270,58 @@ function submit(form, callback) {
   });
 }
 
+function listTime(ts) {
+  const label = dayLabel(ts);
+  if (label === tr('today')) return clockTime(ts);
+  if (label === tr('yesterday')) return label;
+  return format(ts, {day:'numeric', month:'short'});
+}
+function navEntry(action, value, face, title, item, fallback, active) {
+  const info = item ? overview[item.id] : null, last = info?.last;
+  const one = item?.ids.length === 1;
+  const preview = last
+    ? (last.i < 0 ? tr('you') + ': ' : one ? '' : name(last.i) + ': ') + (last.t || tr('attachmentOnly'))
+    : fallback;
+  const unread = active && !document.hidden ? 0 : info?.unread ?? 0;
+  return button(action, `<span class="entry-face">${face}</span><span class="entry-lines">
+    <span class="entry-top"><strong>${esc(title)}</strong>${last ? `<time>${esc(listTime(last.ts))}</time>` : ''}</span>
+    <span class="entry-bottom"><small>${esc(preview)}</small>${unread ? `<b class="badge">${unread > 99 ? '99+' : unread}<span class="sr-only"> ${tr('unread')}</span></b>` : ''}</span></span>`,
+    value, 'nav-entry' + (active ? ' active' : '') + (unread ? ' unread' : ''), active ? 'aria-current="page"' : '');
+}
+function setList(element, html) {
+  if (element.dataset.html === html) return;
+  const focused = element.contains(document.activeElement) ? document.activeElement.dataset.n : null;
+  element.innerHTML = element.dataset.html = html;
+  if (focused != null) [...element.children].find(item => item.dataset.n === focused)?.focus({preventScroll:true});
+}
+function drawNav() {
+  if (!state || !group) return;
+  const lastAt = item => (item && overview[item.id]?.last?.ts) || 0;
+  const tables = state.groups.filter(item => item.ids.length > 1)
+    .map((item, index) => ({item, symbol: navIcons[index % navIcons.length]}))
+    .sort((a, b) => lastAt(b.item) - lastAt(a.item));
+  setList($('groups'), tables.map(({item, symbol}) =>
+    navEntry('group', item.id, `<span class="table-symbol">${icon(symbol)}</span>`, item.name, item,
+      item.ids.map(name).join(', '), group.id === item.id)).join(''));
+  const direct = characters().filter(character => !character.archived)
+    .map(({id}) => ({id, item: state.groups.find(item => item.ids.length === 1 && item.ids[0] === id)}))
+    .sort((a, b) => lastAt(b.item) - lastAt(a.item));
+  setList($('direct'), direct.map(({id, item}) =>
+    navEntry('dm', id, avatar(id, 40), name(id), item, role(id), !!item && group.id === item.id)).join(''));
+}
+function subtitle() {
+  if (writing.size) return [...writing].map(name).join(', ') + ' ' + tr(writing.size > 1 ? 'typingMany' : 'thinking');
+  return tr(group.ids.length === 1 ? 'direct' : group.auto ? 'auto' : 'round');
+}
 function draw() {
   if (!state || !group) return;
   const one = group.ids.length === 1;
-  $('groups').innerHTML = state.groups.filter(item => item.ids.length > 1).map((item, index) => {
-    const active = group.id === item.id;
-    return button('group', `<span class="table-symbol">${icon(navIcons[index % navIcons.length])}</span><span>${esc(item.name)}</span>`,
-      item.id, 'nav-entry' + (active ? ' active' : ''), active ? 'aria-current="page"' : '');
-  }).join('');
-  $('direct').innerHTML = characters().filter(character => !character.archived).map(({id}) => {
-    const active = one && group.ids[0] === id;
-    return button('dm', avatar(id, 29) + `<span>${esc(name(id))}</span>`, id,
-      'nav-entry' + (active ? ' active' : ''), active ? 'aria-current="page"' : '');
-  }).join('');
+  drawNav();
   $('members').innerHTML = group.ids.map(id => button('profile', avatar(id, 39) +
     `<span class="person-lines"><strong>${esc(name(id))}</strong><small>${esc(role(id))}</small><small class="person-provider">${esc(modelLabel(model(id)))}</small></span>${icon('chevron')}`, id, 'person')).join('');
   $('member-count').textContent = group.ids.length + ' ' + tr(one ? 'member' : 'members');
-  $('title').innerHTML = `<span class="header-symbol">${one ? avatar(group.ids[0], 36) : icon('temple')}</span><div><h1>${esc(one ? name(group.ids[0]) : group.name)}</h1><small>${esc(tr(one ? 'direct' : group.auto ? 'auto' : 'round'))}</small></div>`;
+  $('title').innerHTML = `<span class="header-symbol">${one ? avatar(group.ids[0], 36) : icon('temple')}</span><div><h1>${esc(one ? name(group.ids[0]) : group.name)}</h1><small id="subtitle" class="${writing.size ? 'is-typing' : ''}">${esc(subtitle())}</small></div>`;
+  refreshMemoryButton();
   $('edit').hidden = one;
   $('auto').hidden = one;
   $('auto').setAttribute('aria-checked', String(group.auto));
@@ -252,47 +332,291 @@ function draw() {
     `<div class="setup-card"><span class="setup-symbol">${icon('link')}</span><span>${tr('modelSetup')}</span>${button('settings', tr('setup') + icon('chevron'), '', 'setup-action')}</div>`;
 }
 
-function asTime(ts) {
-  return new Date(ts).toLocaleString(language === 'en' ? 'en-US' : 'tr-TR', {
-    day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'
-  });
+// Formatters are costly to create and a long table formats thousands of times.
+const formats = new Map();
+function format(ts, options) {
+  const key = language + JSON.stringify(options);
+  if (!formats.has(key)) formats.set(key, new Intl.DateTimeFormat(language === 'en' ? 'en-US' : 'tr-TR', options));
+  return formats.get(key).format(ts);
 }
-function timeline(scroll = true) {
+const clockTime = ts => format(ts, {hour:'2-digit', minute:'2-digit'});
+const asTime = ts => format(ts, {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+const nearBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+function toBottom() {
+  feed.scrollTop = feed.scrollHeight;
+  stick = true;
+  unseenBelow = 0;
+  showBelow();
+}
+function showBelow() {
+  const control = $('jump-new');
+  control.hidden = !unseenBelow;
+  control.innerHTML = unseenBelow ? icon('down') + `<span>${unseenBelow} ${tr(unseenBelow > 1 ? 'newBelowMany' : 'newBelow')}</span>` : '';
+}
+function dayLabel(ts) {
+  const date = new Date(ts), today = new Date();
+  const days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()) -
+    new Date(date.getFullYear(), date.getMonth(), date.getDate())) / 86400000);
+  if (days === 0) return tr('today');
+  if (days === 1) return tr('yesterday');
+  return format(ts, {day:'numeric', month:'long', ...(date.getFullYear() === today.getFullYear() ? {} : {year:'numeric'})});
+}
+const excerpt = message => message.t || (message.docs ?? []).map(d => d.name).join(', ') || tr('attachmentOnly');
+function docsMarkup(docs) {
+  if (!docs?.length) return '';
+  return window.agoraDocs?.renderMessageDocs
+    ? window.agoraDocs.renderMessageDocs(docs)
+    : docs.map(d => '<small>↳ ' + esc(d.name) + '</small>').join('');
+}
+const who = id => id < 0 ? '' : `style="--who:var(--who-${id % 6})"`;
+// `index` is null while a sent message is still on its way to the server.
+function messageMarkup(message, index, grouped, docsHtml) {
+  const me = message.i < 0, cited = history[message.q];
+  // A vote without a reason repeats the label as its text; the badge already says it.
+  const text = message.vote && message.t === message.vote ? '' : message.t;
+  const clock = clockTime(message.ts);
+  const stamp = `<span class="stamp" title="${esc(asTime(message.ts) + (message.model ? ' · ' + modelLabel(message.model) : ''))}"><span class="pin-mark">${icon('pin')}</span>${index === null ? '<span aria-hidden="true">🕓</span><span class="sr-only">' + tr('sending') + '</span>' : `<time>${esc(clock)}</time>`}</span>`;
+  const head = !me && !grouped
+    ? `<div class="message-meta"><strong>${esc(name(message.i))}</strong>${message.model ? `<small title="${esc(message.model)}">${esc(modelLabel(message.model))}</small>` : ''}</div>`
+    : `<span class="sr-only">${esc(name(message.i))}: </span>`;
+  const tools = index === null ? '' : `<div class="tools" role="group" aria-label="${tr('messageTools')}">
+    <span class="react-wrap">${iconButton('picker', 'smile', tr('react'), index, 'tool')}<span class="picker"></span></span>
+    ${!me && group.ids.includes(message.i) ? iconButton('reply', 'reply', tr('reply') + ' · ' + name(message.i), index, 'tool message-reply') : ''}
+    ${iconButton('pin', 'pin', tr('pin'), index, 'tool pin-button')}</div>`;
+  return `<article ${index === null ? '' : `id="message-${index}" data-at="${index}"`} class="message ${me ? 'me' : ''} ${grouped ? 'grouped' : 'first'} ${index === null ? 'pending' : ''}" tabindex="-1" ${who(message.i)}>
+    ${me ? '' : grouped ? '<span class="avatar-gap"></span>' : avatar(message.i, 34)}<div class="message-content">
+    <div class="bubble">${head}${message.vote ? `<span class="vote-badge">${esc(message.vote)}</span>` : ''}${cited ? `<button type="button" class="cited" data-action="jump" data-n="${message.q}" ${who(cited.i)}><strong>${esc(name(cited.i))}</strong><span>${esc(excerpt(cited))}</span></button>` : ''}
+    ${text ? `<div class="text">${esc(text)}${docsHtml ? '' : stamp}</div>` : ''}${docsHtml}${docsHtml || !text ? stamp : ''}</div>
+    <div class="reacts"></div>${tools}</div></article>`;
+}
+function reactionMarkup(message, index) {
+  return Object.entries(message.r ?? {}).filter(([, ids]) => ids?.length).map(([emoji, ids]) => {
+    const names = ids.map(name).join(', ');
+    return button('react', `<span aria-hidden="true">${esc(emoji)}</span><span>${ids.length}</span>`, index, 'react-pill',
+      `data-e="${esc(emoji)}" aria-pressed="${ids.includes(-1)}" title="${esc(names)}" aria-label="${esc(emoji + ' ' + ids.length + ': ' + names)}"`);
+  }).join('');
+}
+function tallyMarkup(votes) {
+  if (votes.length < 2) return '';
+  const counts = new Map();
+  for (const message of votes) {
+    const key = message.vote.trim().toLocaleLowerCase(language);
+    if (!counts.has(key)) counts.set(key, {label: message.vote.trim(), names: []});
+    counts.get(key).names.push(name(message.i));
+  }
+  const entries = [...counts.values()].sort((a, b) => b.names.length - a.names.length);
+  return `<section class="tally" aria-label="${tr('tally')}"><h3>${tr('tally')}</h3><ul>${entries.map(entry =>
+    `<li title="${esc(entry.names.join(', '))}"><span>${esc(entry.label)}</span><strong>${entry.names.length}</strong>
+    <span class="bar" aria-hidden="true"><span style="width:${Math.round(entry.names.length / entries[0].names.length * 100)}%"></span></span>
+    <span class="sr-only">${esc(entry.names.join(', '))}</span></li>`).join('')}</ul></section>`;
+}
+function element(html) {
+  const holder = document.createElement('template');
+  holder.innerHTML = html.trim();
+  return holder.content.firstElementChild;
+}
+function emptyFeed() {
+  const one = group.ids.length === 1;
+  const title = one ? (language === 'tr' ? name(group.ids[0]) + ' ile baş başa' : 'One to one with ' + name(group.ids[0])) : tr('emptyTitle');
+  feed.innerHTML = `<div class="empty">
+    <div class="hero-visual" aria-hidden="true"><span class="orbit"></span><span class="orbit-dot dot-one"></span><span class="orbit-dot dot-two"></span><div class="faces">${group.ids.slice(0, 5).map(id => avatar(id, one ? 76 : 56)).join('')}</div></div>
+    <h2>${esc(title)}</h2><p>${tr(one ? 'directCopy' : 'emptyCopy')}</p>
+    <div class="starter-grid" aria-label="${tr('starterLabel')}">${['compass','sparkle','idea'].map((symbol, i) =>
+      button('starter', `<span class="starter-symbol">${icon(symbol)}</span><span>${esc(starter(i))}</span>${icon('diagonal')}`, i, 'starter')).join('')}</div>
+    </div>`;
+}
+// Adds or replaces only the messages that changed; the rest of the feed is left alone.
+// Scrolls to the newest message when asked to, or when the reader is already there.
+function timeline(scroll = false) {
   if (!group || loading) return;
-  if (!history.length) {
-    const one = group.ids.length === 1;
-    const title = one ? (language === 'tr' ? name(group.ids[0]) + ' ile baş başa' : 'One to one with ' + name(group.ids[0])) : tr('emptyTitle');
-    feed.innerHTML = `<div class="empty">
-      <div class="hero-visual" aria-hidden="true"><span class="orbit"></span><span class="orbit-dot dot-one"></span><span class="orbit-dot dot-two"></span><div class="faces">${group.ids.slice(0, 5).map(id => avatar(id, one ? 76 : 56)).join('')}</div></div>
-      <h2>${esc(title)}</h2><p>${tr(one ? 'directCopy' : 'emptyCopy')}</p>
-      <div class="starter-grid" aria-label="${tr('starterLabel')}">${['compass','sparkle','idea'].map((symbol, i) =>
-        button('starter', `<span class="starter-symbol">${icon(symbol)}</span><span>${esc(starter(i))}</span>${icon('diagonal')}`, i, 'starter')).join('')}</div>
-      </div>`;
+  const follow = scroll || nearBottom();
+  const mine = pending.filter(item => item.g === group.id);
+  if (!history.length && !mine.length) {
+    rows.clear();
+    typingShown = '';
+    emptyFeed();
     return;
   }
-  feed.innerHTML = history.map((message, index) => {
-    const me = message.i < 0, cited = history[message.q];
-    return `<article id="message-${index}" class="message ${me ? 'me' : ''}" tabindex="-1">
-      ${me ? '' : avatar(message.i, 36)}<div class="message-content"><div class="message-meta"><strong>${esc(name(message.i))}</strong>
-      ${message.model ? `<small title="${esc(message.model)}">${esc(modelLabel(message.model))}</small>` : ''}
-      <time>${esc(asTime(message.ts))}</time></div>
-      <div class="bubble">${cited ? `<blockquote><strong>${esc(name(cited.i))}</strong> ${esc(cited.t)}</blockquote>` : ''}<div>${esc(message.t)}</div>${(message.docs??[]).map(d=>'<small>↳ '+esc(d.name)+'</small>').join('')}</div></div>
-      ${!me && group.ids.includes(message.i) ? iconButton('reply','reply',tr('reply') + ' · ' + name(message.i),index,'icon message-reply') : ''}</article>`;
-  }).join('');
-  if (scroll) feed.scrollTop = feed.scrollHeight;
+  let list = feed.querySelector(':scope > .rows');
+  if (!list) {
+    feed.innerHTML = '<div class="rows"></div><div class="outbox"></div><div class="typing-list" aria-hidden="true"></div>';
+    list = feed.firstElementChild;
+    rows.clear();
+    typingShown = '';
+  }
+  let previous = null, previousDay = '', after = null, votes = [];
+  history.forEach((message, index) => {
+    const date = new Date(message.ts).toDateString();
+    const newDay = date !== previousDay;
+    const day = newDay ? dayLabel(message.ts) : '';
+    previousDay = date;
+    const grouped = previous?.i === message.i && (!!message.more || (!newDay && message.ts - previous.ts < 300000));
+    const docsHtml = docsMarkup(message.docs);
+    const sig = JSON.stringify([language, message.i, message.ts, message.t, message.q, message.model, message.vote,
+      grouped, day, docsHtml, group.ids.includes(message.i)]);
+    let row = rows.get(index);
+    if (!row || row.sig !== sig) {
+      const node = element(`<div class="row">${newDay ? `<div class="day"><span>${esc(day)}</span></div>` : ''}
+        ${messageMarkup(message, index, grouped, docsHtml)}<div class="tally-slot"></div></div>`);
+      if (row) row.el.replaceWith(node);
+      else if (after) after.after(node);
+      else list.prepend(node);
+      row = {el:node, sig, reacts:'', tally:''};
+      rows.set(index, row);
+      refreshPin(row, index);
+    }
+    const reacts = reactionMarkup(message, index);
+    if (row.reacts !== reacts) row.el.querySelector('.reacts').innerHTML = row.reacts = reacts;
+    if (message.vote) votes.push(message);
+    else if (!message.more) votes = [];
+    const next = history[index + 1];
+    const tally = votes.length && !next?.vote && !next?.more ? tallyMarkup(votes) : '';
+    if (row.tally !== tally) row.el.querySelector('.tally-slot').innerHTML = row.tally = tally;
+    after = row.el;
+    previous = message;
+  });
+  rows.forEach((row, index) => {
+    if (!history[index]) { row.el.remove(); rows.delete(index); }
+  });
+  const outbox = feed.querySelector(':scope > .outbox');
+  outbox.innerHTML = mine.map(item => messageMarkup(item.m, null, false, docsMarkup(item.m.docs))).join('');
+  renderTyping();
+  if (follow) toBottom();
+}
+function renderTyping() {
+  const list = feed.querySelector(':scope > .typing-list');
+  const ids = [...writing];
+  if (!list || typingShown === ids.join()) return;
+  const follow = nearBottom();
+  typingShown = ids.join();
+  list.innerHTML = ids.map(id => `<div class="typing" ${who(id)}>${avatar(id, 34)}<span class="bubble dots"><i></i><i></i><i></i></span></div>`).join('');
+  if (follow) feed.scrollTop = feed.scrollHeight;
+}
+function showWriting() {
+  const small = $('subtitle');
+  if (small && group) {
+    small.textContent = subtitle();
+    small.classList.toggle('is-typing', !!writing.size);
+  }
+  const live = writing.size && group ? subtitle() : '';
+  if ($('typing-live').textContent !== live) $('typing-live').textContent = live;
+  renderTyping();
+}
+function refreshMemoryButton() {
+  $('memory').hidden = !window.agoraMemory?.open;
+}
+function refreshPin(row, index) {
+  const control = row.el.querySelector('.pin-button');
+  if (!control) return;
+  const pinned = !!window.agoraMemory?.isPinned?.(index);
+  control.hidden = !window.agoraMemory?.pin;
+  control.setAttribute('aria-pressed', String(pinned));
+  control.title = tr(pinned ? 'unpin' : 'pin');
+  control.setAttribute('aria-label', control.title);
+  row.el.querySelector('.message').classList.toggle('pinned', pinned);
 }
 function quote(index = null) {
   quoted = index;
   const message = history[index];
-  $('quote').innerHTML = message ? `<span>${esc(name(message.i))} · ${esc(message.t)}</span>${iconButton('clearQuote','x',tr('cancelReply'))}` : '';
+  $('quote').innerHTML = message ? `<span>${esc(name(message.i))} · ${esc(excerpt(message))}</span>${iconButton('clearQuote','x',tr('cancelReply'))}` : '';
   if (message) input.focus();
 }
 function setActivity(text = '', nextBusy = false) {
   busy = nextBusy;
+  if (!busy) writing.clear();
   status.textContent = text;
   $('stop').hidden = !busy;
-  $('send').disabled = busy || loading || !group;
+  $('send').disabled = loading || !group;
+  showWriting();
 }
+
+function updateTitle() {
+  document.title = (hiddenCount ? `(${hiddenCount}) ` : '') + 'Agora · ' + tr('brand');
+}
+const notifyOn = () => (state?.notify ?? localStorage.getItem('agora-notify') === '1') &&
+  'Notification' in window && Notification.permission === 'granted';
+function announce(messages) {
+  if (!document.hidden || !messages.length) return;
+  hiddenCount += messages.length;
+  updateTitle();
+  if (!notifyOn()) return;
+  const message = messages.at(-1);
+  try {
+    const toast = new Notification(group.ids.length > 1 ? `${name(message.i)} · ${group.name}` : name(message.i),
+      {body: excerpt(message).slice(0, 160), tag: 'agora-' + group.id});
+    toast.onclick = () => { window.focus(); toast.close(); };
+  } catch {}
+}
+async function setNotify(on) {
+  const note = $('notify-status');
+  let message = '';
+  if (on) {
+    if (!('Notification' in window)) message = tr('notifyUnavailable');
+    else {
+      if (note) note.textContent = tr('notifyAsking');
+      let permission = Notification.permission;
+      try {
+        // Some embedded windows never answer the request.
+        if (permission === 'default') permission = await Promise.race([Notification.requestPermission(),
+          new Promise(resolve => setTimeout(resolve, 30000, 'default'))]);
+      } catch { permission = 'denied'; }
+      if (permission !== 'granted') message = tr('notifyDenied');
+    }
+  }
+  const value = on && !message;
+  localStorage.setItem('agora-notify', value ? '1' : '0');
+  await api('preferences', {notify: value}).then(useState);
+  if (note?.isConnected) {
+    note.textContent = message;
+    $('notify').checked = value;
+  }
+}
+
+function refreshOverview() {
+  clearTimeout(overviewTimer);
+  overviewTimer = setTimeout(loadOverview, 120);
+}
+async function loadOverview() {
+  const request = ++overviewSeq;
+  try {
+    const data = await api('overview');
+    if (request !== overviewSeq) return;
+    overview = data.groups ?? {};
+  } catch { return; }
+  drawNav();
+}
+function markSeen() {
+  if (!group || loading || document.hidden || !history.length) return;
+  const key = group.id + ':' + history.length;
+  if (overview[group.id]) overview[group.id].unread = 0;
+  if (seenSent === key) return;
+  seenSent = key;
+  api('seen', {id:group.id, count:history.length}).then(refreshOverview, () => {});
+}
+// Applies one turn result: new messages and changed reactions.
+function receive(result) {
+  const items = result.ms ?? (result.m ? [{at:result.at, m:result.m}] : []);
+  const reactions = result.reactions ?? [];
+  if (!items.length && !reactions.length) return;
+  const reading = !nearBottom();
+  const arrived = [];
+  for (const {at, m} of items) {
+    if (!history[at]) arrived.push(m);
+    history[at] = m;
+  }
+  for (const {at, r} of reactions) if (history[at]) history[at] = {...history[at], r};
+  timeline();
+  if (reading && arrived.length) {
+    unseenBelow += arrived.length;
+    showBelow();
+  }
+  if (arrived.length) {
+    announce(arrived);
+    markSeen();
+    refreshOverview();
+  }
+}
+
 function updateDrawers() {
   const narrow = matchMedia('(max-width: 1080px)').matches;
   const aside = $('aside');
@@ -321,7 +645,11 @@ async function switchTo(next) {
   if (group) drafts.set(group.id, input.value);
   group = next;
   window.agoraDocs?.reset();
+  window.agoraMemory?.reset?.();
   history = [];
+  rows.clear();
+  unseenBelow = 0;
+  showBelow();
   quote();
   input.value = drafts.get(group.id) ?? '';
   resize();
@@ -332,6 +660,7 @@ async function switchTo(next) {
   feed.innerHTML = `<div class="loading">${tr('switching')}</div>`;
   try {
     await stopping;
+    await sendChain;
     const items = await api('history', {id:next.id});
     if (current !== epoch) return;
     history = items;
@@ -339,45 +668,146 @@ async function switchTo(next) {
     if (current === epoch) {
       loading = false;
       setActivity();
-      timeline();
+      timeline(true);
+      markSeen();
+      refreshOverview();
     }
   }
 }
+// Characters in the same wave write at the same time. Each message appears as soon as it is ready.
+async function converse(id, key, wave, current) {
+  const waiting = [...wave], failures = [];
+  async function worker() {
+    while (waiting.length && current === epoch) {
+      const speaker = waiting.shift();
+      writing.add(speaker);
+      showWriting();
+      let result = {};
+      try {
+        result = await api('turn', {id, key, i: speaker});
+      } catch (err) {
+        if (current === epoch) failures.push(name(speaker) + ': ' + err.message);
+      }
+      if (current !== epoch) return;
+      writing.delete(speaker);
+      receive(result);
+      if (result.failed != null) failures.push(name(result.failed) + ': ' + result.error);
+      if (result.wave) waiting.push(...result.wave);
+      showWriting();
+    }
+  }
+  while (waiting.length && current === epoch) {
+    await Promise.all(Array.from({length: Math.min(3, waiting.length)}, worker));
+  }
+  return failures;
+}
+// Parallel turns can report reactions out of order; the server's history has the final ones.
+async function reconcileReactions(id, current) {
+  const items = await api('history', {id}).catch(() => null);
+  if (!items || current !== epoch || group.id !== id || loading) return;
+  let changed = false;
+  history.forEach((message, index) => {
+    const r = items[index]?.r;
+    if (!items[index] || JSON.stringify(message.r ?? {}) === JSON.stringify(r ?? {})) return;
+    history[index] = {...message, r};
+    changed = true;
+  });
+  if (changed) timeline();
+}
+// Puts an unsent message back where the reader can see it, without overwriting newer typing.
+function restore(id, text, quoteIndex) {
+  const merge = now => [text, now].filter(part => part?.trim()).join('\n');
+  if (group?.id !== id || loading) {
+    drafts.set(id, merge(drafts.get(id)));
+    return;
+  }
+  input.value = merge(input.value);
+  resize();
+  if (quoted === null && quoteIndex !== null) quote(quoteIndex);
+}
+// Sending while characters are still writing is allowed: it starts a new round and the old one is ignored.
 async function send(retry = false) {
   const message = input.value.trim();
-  if (busy || loading || !group || (!retry && !message)) return;
-  const id = group.id, current = ++epoch;
-  setActivity(tr('sending'), true);
+  const docs = (window.agoraDocs?.ids?.() ?? []).filter(doc => !inFlightDocs.has(doc));
+  if (loading || !group || (retry ? busy : !message && !docs.length)) return;
+  const rawMode = window.agoraDocs?.visionMode?.() ?? 'eco';
+  const vision_mode = rawMode === 'direct' || rawMode === 'council' ? rawMode : 'eco';
+  const vision_model = isCopilotModel(visionModel()) ? '' : visionModel();
+  const id = group.id, current = ++epoch, q = quoted, raw = input.value;
+  let waitingItem = null;
+  writing.clear();
+  if (!retry) {
+    waitingItem = {g:id, m:{i:-1, t:message, q, ts:Date.now(),
+      docs: docs.map(doc => ({id:doc, name:window.agoraDocs?.metaOf?.(doc)?.name ?? tr('attachmentOnly')}))}};
+    pending.push(waitingItem);
+    docs.forEach(doc => inFlightDocs.add(doc));
+    input.value = '';
+    drafts.delete(id);
+    resize();
+    quote();
+  }
+  setActivity('', true);
+  timeline(!retry);
+  const settle = () => {
+    if (!waitingItem) return;
+    pending.splice(pending.indexOf(waitingItem), 1);
+    docs.forEach(doc => inFlightDocs.delete(doc));
+  };
+  // One send at a time, so messages reach the table in the order they were written.
+  const request = sendChain.then(() => api(retry ? 'continue' : 'send', {id, t:message, q, docs, vision_mode, vision_model}));
+  sendChain = request.catch(() => {});
   try {
-    let result = await api(retry ? 'continue' : 'send', {id,t:message,q:quoted,docs:window.agoraDocs?.ids()??[]});
-    if (current !== epoch) return;
+    let result;
+    try {
+      result = await request;
+    } catch (err) {
+      settle();
+      if (!retry) restore(id, raw, q);
+      if (group.id !== id || loading) return;
+      timeline();
+      if (current === epoch) setActivity(err.message);
+      else status.textContent = err.message;
+      return;
+    }
+    settle();
     if (!retry) {
-      input.value = '';
-      resize();
-      quote();
+      const selected = window.agoraDocs?.ids?.() ?? [];
+      if (group.id === id && selected.every(doc => docs.includes(doc))) {
+        window.agoraDocs?.sent?.();
+        window.agoraDocs?.resetVisionMode?.();
+      }
     }
+    refreshOverview();
+    if (group.id !== id || loading) return;
     history = result.h;
-    timeline();
-    const key = result.key;
-    while (result.next != null) {
-      if (group.auto && result.m) {
-        await new Promise(resolve => setTimeout(resolve, Math.min(2600, 900 + result.m.t.length * 12)));
-        if (current !== epoch) return;
-      }
-      setActivity(name(result.next) + ' ' + tr('thinking'), true);
-      result = await api('turn', {id,key});
-      if (current !== epoch) return;
-      if (result.m) {
-        history.push(result.m);
-        timeline();
-      }
-    }
-    setActivity();
+    timeline(!retry && current === epoch);
+    markSeen();
+    if (current !== epoch) return;
+    const failures = await converse(id, result.key, result.wave ?? [result.next], current);
+    if (current !== epoch) return;
+    setActivity(failures.join(' · '));
+    if (failures.length) offerRetry();
+    await reconcileReactions(id, current);
   } catch (err) {
     if (current !== epoch) return;
     setActivity(err.message);
-    if (history.at(-1)?.i === -1) status.insertAdjacentHTML('beforeend', button('retry', esc(tr('retry'))));
+    offerRetry();
   }
+}
+function offerRetry() {
+  if (history.at(-1)?.i === -1) status.insertAdjacentHTML('beforeend', button('retry', esc(tr('retry'))));
+}
+async function stopRound() {
+  const id = group.id;
+  await cancelTurn();
+  const current = epoch;
+  // Keep any reply that was finished just before the stop.
+  const items = await api('history', {id});
+  if (current !== epoch || group.id !== id || loading) return;
+  history = items;
+  timeline();
+  markSeen();
+  refreshOverview();
 }
 
 async function setMode(auto) {
@@ -436,8 +866,137 @@ function connectPanel() {
     </div>${errorLine()}<div id="provider-feedback"></div><div id="provider-rows" class="setting-stack">${providerData ? providerRows() : notice(tr('wait'))}</div>
     ${state.onboarding ? '' : `<div class="form-actions">${button('onboard-later',tr('skip'))}</div>`}`;
 }
+function visionModelGroups() {
+  const current = visionModel();
+  const currentFamily = current ? family(current) : '';
+  const providersList = providerData?.providers ?? [];
+  const enabledByProvider = new Map(providersList.map(entry => [entry.id, !!entry.enabled]));
+  const namesByProvider = new Map(providersList.map(entry => [entry.id, entry.name || providerNames[entry.id] || entry.id]));
+  const grouped = new Map();
+
+  const canUseProvider = pid => {
+    if (!pid || pid === 'copilot') return false;
+    if (pid === currentFamily) return true;
+    if (enabledByProvider.has(pid)) return enabledByProvider.get(pid);
+    return pid !== 'openrouter' || state?.provider_settings?.openrouter === true;
+  };
+
+  const addModel = (rawId, rawName = '') => {
+    const id = typeof rawId === 'string' ? rawId.trim() : '';
+    if (!id || isCopilotModel(id)) return;
+    const pid = family(id);
+    if (!canUseProvider(pid)) return;
+    if (!grouped.has(pid)) grouped.set(pid, new Map());
+    const map = grouped.get(pid);
+    const variant = id.includes(':') ? id.slice(id.indexOf(':') + 1) : '';
+    const displayName = (typeof rawName === 'string' && rawName.trim())
+      ? rawName.trim()
+      : (variant || namesByProvider.get(pid) || providerNames[pid] || id);
+    if (!map.has(id) || (rawName && rawName.trim() && map.get(id).name === variant)) {
+      map.set(id, {id, name: displayName});
+    }
+  };
+
+  for (const entry of providersList) {
+    if (!entry || entry.id === 'copilot' || !canUseProvider(entry.id)) continue;
+    for (const item of [...(entry.vision_models ?? []), ...(entry.models ?? [])]) {
+      if (typeof item === 'string') addModel(item);
+      else if (item?.id) addModel(item.id, item.name);
+    }
+  }
+  for (const item of state?.vision_models ?? []) {
+    if (typeof item === 'string') addModel(item);
+    else if (item?.id) addModel(item.id, item.name);
+  }
+  for (const item of monitorModels) {
+    if (typeof item === 'string') addModel(item);
+    else if (item?.id) addModel(item.id, item.name);
+  }
+  for (const assigned of state?.models ?? []) {
+    if (typeof assigned === 'string' && assigned.trim()) addModel(assigned);
+  }
+  if (current && !isCopilotModel(current)) addModel(current);
+
+  const order = ['codex', 'claude', 'gemini', 'ollama', 'openrouter'];
+  const keys = [...grouped.keys()].sort((a, b) => {
+    const ia = order.indexOf(a), ib = order.indexOf(b);
+    if (ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    return a.localeCompare(b);
+  });
+  return keys.map(pid => ({
+    providerId: pid,
+    providerName: namesByProvider.get(pid) || providerNames[pid] || pid,
+    models: [...grouped.get(pid).values()]
+  })).filter(entry => entry.models.length > 0);
+}
+function visionModelOptionsHtml() {
+  const current = isCopilotModel(visionModel()) ? '' : visionModel();
+  const groups = visionModelGroups();
+  return option('', tr('visionModelAutoFull'), !current) + groups.map(entry =>
+    `<optgroup label="${esc(entry.providerName)}">${entry.models.map(item => {
+      const variant = item.id.includes(':') ? item.id.slice(item.id.indexOf(':') + 1) : '';
+      const label = !variant || item.name.toLowerCase() === variant.toLowerCase() || item.name === item.id
+        ? item.name
+        : `${item.name} (${variant})`;
+      return option(item.id, label, item.id === current);
+    }).join('')}</optgroup>`
+  ).join('');
+}
+function updateVisionSelect() {
+  const select = $('vision-model-select');
+  if (!select) return;
+  const current = isCopilotModel(visionModel()) ? '' : visionModel();
+  select.innerHTML = visionModelOptionsHtml();
+  select.value = current;
+}
+async function loadVisionModels(current = dialogVersion, force = false) {
+  const statusEl = $('vision-model-status');
+  if (force && statusEl) {
+    statusEl.classList.remove('is-error');
+    statusEl.textContent = tr('wait');
+  }
+  try {
+    const [live, available] = await Promise.all([
+      api('monitor').catch(() => ({models: monitorModels})),
+      (force || !providerData) ? api('providers').catch(() => providerData || {providers: []}) : Promise.resolve(providerData)
+    ]);
+    if (Array.isArray(live?.models)) monitorModels = live.models.filter(item => item?.id && !isCopilotModel(item.id));
+    if (available?.providers) providerData = available;
+    if (current === dialogVersion) {
+      updateVisionSelect();
+      if (force && statusEl) statusEl.textContent = '';
+    }
+  } catch (err) {
+    if (current === dialogVersion && statusEl) {
+      statusEl.classList.add('is-error');
+      statusEl.textContent = err.message;
+    }
+  }
+}
+async function saveVisionModel(nextModel) {
+  const clean = typeof nextModel === 'string' ? nextModel.trim() : '';
+  if (clean && isCopilotModel(clean)) throw new Error(tr('visionCopilotExcluded'));
+  const res = await api('vision_settings', {model: clean});
+  if (res && Array.isArray(res.groups) && Array.isArray(res.characters)) {
+    useState(res);
+  } else if (state) {
+    state.vision_model = typeof res?.vision_model === 'string' ? res.vision_model.trim() : clean;
+  }
+  draw();
+  window.agoraDocs?.render?.();
+}
 function modelsPanel() {
-  return `<div class="setting-intro"><h3>${tr('models')}</h3><p>${tr('modelHint')}</p></div>
+  return `<section class="vision-model-card" aria-labelledby="vision-model-heading">
+    <h3 id="vision-model-heading">${tr('visionModel')}</h3>
+    <p>${tr('visionModelDesc')}</p>
+    <div class="vision-model-controls">
+      <select id="vision-model-select" aria-label="${esc(tr('visionModel'))}">${visionModelOptionsHtml()}</select>
+      ${iconButton('vision-refresh', 'refresh', tr('visionModelsRefresh'), '', 'icon vision-model-refresh')}
+    </div>
+    <small id="vision-model-status" class="vision-model-status" role="status"></small>
+    <small class="vision-model-hint">${tr('visionModelHint')}</small>
+  </section>
+  <div class="setting-intro"><h3>${tr('characterModels')}</h3><p>${tr('modelHint')}</p></div>
     <div class="setting-stack">${characters().filter(character => !character.archived).map(({id}) =>
     button('assign', avatar(id, 36) + `<span><strong>${esc(name(id))}</strong><small>${esc(modelLabel(model(id)))}</small></span>${icon('chevron')}`, id, 'setting-card setting-person')).join('')}</div>
     ${state.onboarding ? '' : `<div class="form-actions">${button('onboard-later',tr('skip'))}${button('onboard',tr('finish'),'','primary')}</div>`}`;
@@ -449,6 +1008,8 @@ function appearancePanel() {
     <div class="segmented">${['light','dark'].map(theme => button('setTheme', icon(theme === 'light' ? 'sun' : 'moon') + tr(theme), theme, '', `aria-pressed="${selected === theme}"`)).join('')}</div></div>
     <div class="setting-card"><div><h3>${tr('language')}</h3></div>
     <select id="language" aria-label="${tr('language')}">${option('tr','Türkçe', language === 'tr')}${option('en','English', language === 'en')}</select></div>
+    <div class="setting-card"><div><h3>${tr('notify')}</h3><small>${tr('notifyHint')}</small><small id="notify-status" role="status"></small></div>
+    <label class="setting-switch"><input type="checkbox" id="notify" aria-label="${tr('notify')}" ${notifyOn() ? 'checked' : ''}><span class="switch"></span></label></div>
     </div>`;
 }
 function integrationsPanel() {
@@ -471,6 +1032,7 @@ function settings(tab = 'connections') {
     ${tabs.map(([id,symbol]) => button('setting-tab', icon(symbol) + tr(id), id, '', `aria-pressed="${tab === id}"`)).join('')}</nav>
     <div id="settings-panel" class="settings-panel">${contents}</div></div>`, 'wide settings');
   if (tab === 'connections') loadProviders(current);
+  if (tab === 'models') loadVisionModels(current);
   if (tab === 'usage') {loadUsage(current); showQuota();}
   if (tab === 'memory') {
     const form = $('memory-form');
@@ -650,6 +1212,7 @@ async function assignModel(id) {
     const current = model(id), selected = family(current) ?? '';
     const [live,available] = await Promise.all([api('monitor').catch(()=>({models:[]})),providerData || api('providers')]);
     providerData=available;
+    if (Array.isArray(live?.models)) monitorModels = live.models.filter(item => item?.id && !isCopilotModel(item.id));
     if (token !== dialogVersion || !modal.open) return;
     const configured = providerData.providers.map(entry=>{
       const merged=new Map(entry.models.map(m=>[m.id,m]));
@@ -699,10 +1262,42 @@ async function assignModel(id) {
 async function setPreference(data) {
   useState(await api('preferences', data));
   draw();
-  timeline(false);
+  timeline();
 }
-async function action(actionName, value) {
+async function action(actionName, value, control) {
   switch (actionName) {
+    case 'picker':
+      control.closest('.message').classList.toggle('picking');
+      requestAnimationFrame(() => fitPicker(control.nextElementSibling));
+      return;
+    case 'react': {
+      const id = group.id, at = Number(value);
+      const article = control.closest('.message');
+      article?.classList.remove('open', 'picking');
+      if (control.closest('.picker')) control.blur();
+      const result = await api('react', {id, at, e:control.dataset.e});
+      if (group.id !== id || !history[result.at]) return;
+      history[result.at] = {...history[result.at], r:result.r};
+      timeline();
+      return;
+    }
+    case 'pin':
+      control.closest('.message')?.classList.remove('open');
+      await window.agoraMemory?.pin?.(Number(value));
+      return;
+    case 'memory':
+      window.agoraMemory?.open?.();
+      return;
+    case 'below':
+      toBottom();
+      input.focus({preventScroll:true});
+      return;
+    case 'vote': {
+      if (!/^\s*\/(oyla|vote)(\s|$)/i.test(input.value)) input.value = (language === 'en' ? '/vote ' : '/oyla ') + input.value.trimStart();
+      resize();
+      input.focus();
+      return;
+    }
     case 'menu':
       closeDrawers();
       $('nav').classList.add('open');
@@ -742,6 +1337,16 @@ async function action(actionName, value) {
       return;
     case 'setting-tab':
       settings(value);
+      return;
+    case 'vision-refresh':
+      await loadVisionModels(dialogVersion, true);
+      return;
+    case 'vision-settings':
+      closeDrawers();
+      if (state && group) {
+        settings('models');
+        $('vision-model-select')?.focus({preventScroll:true});
+      }
       return;
     case 'providers-refresh':
       $('provider-rows').innerHTML = notice(tr('wait'));
@@ -813,10 +1418,10 @@ async function action(actionName, value) {
       await setMode(!group.auto);
       return;
     case 'stop':
-      await cancelTurn();
+      await stopRound();
       return;
     case 'reply':
-      await cancelTurn();
+      control.closest('.message')?.classList.remove('open');
       quote(Number(value));
       return;
     case 'clearQuote':
@@ -853,6 +1458,7 @@ async function action(actionName, value) {
     case 'jump': {
       modal.close();
       const message = $('message-' + value);
+      stick = false;
       message?.scrollIntoView({block:'center'});
       message?.focus({preventScroll:true});
     }
@@ -871,7 +1477,7 @@ function resize() {
 document.querySelectorAll('[data-icon]').forEach(element => { element.innerHTML = icon(element.dataset.icon); });
 document.addEventListener('click', event => {
   const control = event.target.closest('[data-action]');
-  if (control) action(control.dataset.action, control.dataset.n ?? '').catch(showError);
+  if (control) action(control.dataset.action, control.dataset.n ?? '', control).catch(showError);
 });
 document.addEventListener('change', async event => {
   const control = event.target;
@@ -880,6 +1486,13 @@ document.addEventListener('change', async event => {
       await setPreference({language:control.value});
       settings('appearance');
       $('language').focus();
+    } else if (control.id === 'notify') {
+      control.disabled = true;
+      try {
+        await setNotify(control.checked);
+      } finally {
+        control.disabled = false;
+      }
     } else if (control.name === 'provider-enable') {
       control.disabled = true;
       try {
@@ -888,6 +1501,31 @@ document.addEventListener('change', async event => {
       } catch (err) {
         control.checked = !control.checked;
         throw err;
+      } finally {
+        control.disabled = false;
+      }
+    } else if (control.id === 'vision-model-select') {
+      const previous = isCopilotModel(visionModel()) ? '' : visionModel();
+      const statusEl = $('vision-model-status');
+      control.disabled = true;
+      if (statusEl) {
+        statusEl.classList.remove('is-error');
+        statusEl.textContent = tr('wait');
+      }
+      try {
+        await saveVisionModel(control.value);
+        if (statusEl && statusEl.isConnected) {
+          statusEl.classList.remove('is-error');
+          statusEl.textContent = tr('saved');
+        }
+      } catch (err) {
+        control.value = previous;
+        if (statusEl && statusEl.isConnected) {
+          statusEl.classList.add('is-error');
+          statusEl.textContent = err.message;
+        } else {
+          throw err;
+        }
       } finally {
         control.disabled = false;
       }
@@ -908,6 +1546,74 @@ input.addEventListener('keydown', event => {
   if (event.key === 'Escape') quote();
 });
 matchMedia('(max-width: 1080px)').addEventListener('change', closeDrawers);
+feed.addEventListener('scroll', () => {
+  stick = nearBottom();
+  if (stick && unseenBelow) {
+    unseenBelow = 0;
+    showBelow();
+  }
+  endPress();
+}, {passive:true});
+new ResizeObserver(() => { if (stick && feed.querySelector(':scope > .rows')) feed.scrollTop = feed.scrollHeight; }).observe(feed);
+
+// Keeps the emoji picker inside the feed on narrow screens.
+function fitPicker(picker) {
+  picker.style.translate = '';
+  const box = picker.getBoundingClientRect(), area = feed.getBoundingClientRect();
+  if (!box.width) return;
+  const shift = Math.min(0, area.right - 8 - box.right) || Math.max(0, area.left + 8 - box.left);
+  if (shift) picker.style.translate = shift + 'px';
+}
+// Message tools: the six emojis are created only when first needed.
+function prepareTools(event) {
+  const wrap = event.target.closest?.('.tools');
+  if (!wrap) return;
+  const article = wrap.closest('.message'), picker = wrap.querySelector('.picker');
+  article.classList.toggle('below', article.getBoundingClientRect().top - feed.getBoundingClientRect().top < 56);
+  if (!picker.firstChild) picker.innerHTML = EMOJIS.map(emoji =>
+    button('react', emoji, article.dataset.at, '', `data-e="${emoji}" aria-label="${esc(tr('react') + ' ' + emoji)}"`)).join('');
+  requestAnimationFrame(() => fitPicker(picker));
+}
+feed.addEventListener('pointerover', prepareTools);
+feed.addEventListener('focusin', prepareTools);
+let press = null;
+function endPress() {
+  clearTimeout(press?.timer);
+  press = null;
+}
+function closeTools(except) {
+  feed.querySelectorAll('.message.open, .message.picking').forEach(article => {
+    if (article !== except) article.classList.remove('open', 'picking');
+  });
+}
+document.addEventListener('pointerdown', event => closeTools(event.target.closest('.message')));
+feed.addEventListener('pointerdown', event => {
+  endPress();
+  const article = event.target.closest('.message[data-at]');
+  if (event.pointerType === 'mouse' || !article || event.target.closest('button, a')) return;
+  press = {x:event.clientX, y:event.clientY, timer:setTimeout(() => {
+    article.classList.add('open', 'picking');
+    prepareTools({target:article.querySelector('.tools')});
+    press = null;
+  }, 450)};
+});
+feed.addEventListener('pointermove', event => {
+  if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) endPress();
+});
+['pointerup', 'pointercancel'].forEach(type => feed.addEventListener(type, endPress));
+document.addEventListener('keydown', event => { if (event.key === 'Escape') closeTools(); });
+document.addEventListener('agora:pins', () => rows.forEach(refreshPin));
+document.addEventListener('DOMContentLoaded', () => {
+  refreshMemoryButton();
+  rows.forEach(refreshPin);
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  hiddenCount = 0;
+  updateTitle();
+  markSeen();
+  refreshOverview();
+});
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !modal.open) closeDrawers();
 });
@@ -917,6 +1623,7 @@ updateDrawers();
 api('state').then(data => {
   if (!data.characters) data.characters = data.people.map(([name,role,prompt],id) => ({id,name,role,prompt}));
   useState(data);
+  loadOverview();
   return switchTo(state.groups[0]);
 }).catch(showError);
 
@@ -928,6 +1635,7 @@ async function showQuota(){
   if(!box.childNodes.length)box.textContent=tr('wait');
   try{
     const data=await api('monitor');
+    if(Array.isArray(data?.models))monitorModels=data.models.filter(item=>item?.id&&!isCopilotModel(item.id));
     if(!box.isConnected)return;
     const time=v=>new Date(v*1000).toLocaleString(en?'en-GB':'tr-TR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
     const rows=data.quotas.slice();
@@ -945,3 +1653,24 @@ async function showQuota(){
 }
 setInterval(()=>{if(!document.hidden)showQuota()},61000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)showQuota()});
+
+window.agoraVision = {
+  getModel: () => isCopilotModel(visionModel()) ? '' : visionModel(),
+  getModelLabel: () => {
+    const current = isCopilotModel(visionModel()) ? '' : visionModel();
+    return current ? modelLabel(current) : '';
+  },
+  openSettings: () => {
+    if (!state || !group) return;
+    closeDrawers();
+    settings('models');
+    $('vision-model-select')?.focus({preventScroll:true});
+  },
+  insertInspect: () => {
+    const text = input.value.trimEnd();
+    if (!/(^|\s)\/incele(\s|$)/i.test(text)) input.value = (text ? text + ' ' : '') + '/incele ';
+    resize();
+    input.focus();
+  },
+  isOtherModalOpen: () => !!(modal && modal.open && !modal.classList.contains('doc-modal') && !modal.classList.contains('doc-preview-modal'))
+};

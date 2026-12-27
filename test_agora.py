@@ -9,6 +9,7 @@ from unittest.mock import patch
 tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 os.environ['AGORA_DATA']=tmp.name
 import agora as a
+a.BACKGROUND=False
 from backend.storage import Store
 from integrations.altay import AltayAdapter
 import providers
@@ -54,26 +55,125 @@ class AgoraTests(unittest.TestCase):
             self.assertEqual(len(a.history(self.k)),1)
     def test_dialogue(self):
         self.call('edit',name='Mucitler',ids=[1,3,7])
-        with patch.object(a,'infer',side_effect=[
-            'Veri yeter.\nNEXT: Feynman',
-            'Karpathy, bunu nasıl ölçtün?\nNEXT: Karpathy',
-            'Yeni sorularla ölçtüm.\nNEXT: Leonardo']) as model:
+        self.call('mode',auto=True,limit=4)
+        with patch.object(a,'pick',side_effect=lambda ids,messages,count:[i for i in (7,3,1) if i in ids][:count]), \
+                patch.object(a,'infer',side_effect=[
+            'Veri yeter.\nNEXT: Feynman','Ölçmeden bilemeyiz.\nNEXT: Karpathy',
+            'Önce hayal edelim.\nNEXT: Karpathy','Veri mi, deney mi? Sen hangisiyle başlarsın?']) as model:
             r=self.call('send',t='Dil modeli nasıl gelişir?')
-            for _ in range(3):self.call('turn',key=r['key'])
+            self.assertEqual(r['wave'],[7,3,1])
+            results=[self.call('turn',key=r['key']) for _ in range(4)]
             h=a.history(self.k)
-            self.assertEqual([x['i'] for x in h],[-1,7,3,7])
-            self.assertIn('bunu nasıl ölçtün?',model.call_args.args[1])
+            self.assertEqual([x['i'] for x in h],[-1,7,3,1,7])
+            self.assertEqual(results[2]['wave'],[7])
+            self.assertIn('Bu turu sen kapatıyorsun',model.call_args.args[1])
+            self.assertIn('Ölçmeden bilemeyiz',model.call_args.args[1])
             self.assertNotIn('NEXT:',str(h))
-            self.assertEqual(h[-1]['q'],2)
             self.assertEqual(self.call('turn',key=r['key']),{})
-    def test_pass_and_stop(self):
-        with patch.object(a,'infer',side_effect=['Fikir\nNEXT: Atlas, Sokrates','PAS','Başka?\nNEXT: DUR']):
-            r=self.call('send',t='Karpathy ne der?')
+    def test_reaction_then_question(self):
+        self.call('mode',auto=True,limit=6)
+        with patch.object(a,'pick',side_effect=lambda ids,messages,count:[i for i in (7,0,9) if i in ids][:count]), \
+                patch.object(a,'infer',side_effect=['Bir\nNEXT: DUR','İki\nNEXT: Karpathy','Üç','PAS','Sence?']) as model:
+            r=self.call('send',t='Fikir?')
             turn=lambda:self.call('turn',key=r['key'])
-            self.assertEqual(turn()['next'],9)
-            self.assertEqual(turn(),dict(next=0))
+            turn();turn()
+            self.assertEqual(turn()['wave'],[7])
+            self.assertIn('tepki ver',str(model.call_args_list[2].args[1])+a.discussion(7,[7,0,9],'react'))
+            closing=turn()
+            self.assertNotIn('m',closing)
             self.assertNotIn('next',turn())
-            self.assertEqual([m['i'] for m in a.history(self.k)],[-1,7,0])
+            self.assertEqual([m['t'] for m in a.history(self.k)],['Fikir?','Bir','İki','Üç','Sence?'])
+    def test_speakers_write_at_the_same_time(self):
+        import threading
+        both=threading.Barrier(2,timeout=10)
+        def write(*args,**kwargs):
+            both.wait()
+            return 'fikir '+str(threading.get_ident())
+        with patch.object(a,'infer',write):
+            r=self.call('send',t='Konuşun')
+            self.assertEqual(len(r['wave']),2)
+            results=[]
+            threads=[threading.Thread(target=lambda i=i:results.append(self.call('turn',key=r['key'],i=i))) for i in r['wave']]
+            for t in threads:t.start()
+            for t in threads:t.join(15)
+        self.assertEqual(sorted(x['at'] for x in results),[1,2])
+        self.assertEqual(sum('wave' in x for x in results),1)
+        self.assertEqual({m['i'] for m in a.history(self.k)[1:]},set(r['wave']))
+    def test_one_failure_keeps_the_table_talking(self):
+        with patch.object(a,'infer',side_effect=[ValueError('model_timeout'),'Ben varım','Sence?']):
+            r=self.call('send',t='Konuşun')
+            first=self.call('turn',key=r['key'])
+            self.assertEqual(first['failed'],r['wave'][0])
+            self.assertTrue(first['error'])
+            closer=self.call('turn',key=r['key'])['next']
+            self.assertNotEqual(closer,r['wave'][0])
+            self.call('turn',key=r['key'])
+        self.assertEqual(len(a.history(self.k)),3)
+        with patch.object(a,'infer',side_effect=ValueError('model_failed')):
+            r=self.call('send',t='Konuşun')
+            self.assertIn('failed',self.call('turn',key=r['key']))
+            with self.assertRaisesRegex(ValueError,'model_failed'):self.call('turn',key=r['key'])
+        self.assertNotIn(self.k,a.RUN)
+    def test_only_emojis_still_gets_an_answer(self):
+        with patch.object(a,'infer',side_effect=['👍','😂','Sence ilk adım ne?']):
+            r=self.call('send',t='Konuşun')
+            self.call('turn',key=r['key'])
+            self.assertEqual(len(self.call('turn',key=r['key'])['wave']),1)
+            self.assertNotIn('next',self.call('turn',key=r['key']))
+        self.assertEqual([m['t'] for m in a.history(self.k)],['Konuşun','Sence ilk adım ne?'])
+    def test_deleting_a_file_only_stops_a_round_that_uses_it(self):
+        old = a.documents.upload(a.DATA, self.k, 'eski.txt', 'ZXNraSBub3RsYXI=')['id']
+        self.call('send', t='Konuşun')
+        new = a.documents.upload(a.DATA, self.k, 'yeni.txt', 'eWVuaSBub3RsYXI=')['id']
+        self.call('doc_delete', doc=new)
+        self.assertIn(self.k, a.RUN)
+        self.call('doc_delete', doc=old)
+        self.assertNotIn(self.k, a.RUN)
+
+    def test_quiet_characters_come_first(self):
+        messages=[dict(i=9,t='x',q=None),dict(i=-1,t='diğerlerinin fikirleri neler',q=None)]
+        for _ in range(20):self.assertNotIn(9,a.pick([9,0,7],messages,2))
+    def test_sources_only_on_request(self):
+        text='Sponsor sonra gelsin (gemini_ai.pdf, s. 3, 6; diğer dosya.md, s. 7). Plan (iki adım) net (s. 4).'
+        for ask in ('kaynağı ne?','bunu nereden çıkardın','hangi sayfada','nerede yazıyor','source?'):self.assertTrue(a.wants_sources(ask),ask)
+        for chat in ('sizce nereden başlayalım?','sayfayı açtım','nerede buluşalım'):self.assertFalse(a.wants_sources(chat),chat)
+        self.assertEqual(a.drop_citations(text),'Sponsor sonra gelsin. Plan (iki adım) net.')
+        with patch.object(a,'infer',return_value=text) as model:
+            r=self.call('send',t='@Atlas ne dersin?');self.assertNotIn('.pdf',self.call('turn',key=r['key'])['m']['t'])
+            self.assertIn('Dosya adı, sayfa numarası veya kaynak yazma',model.call_args.args[1])
+            r=self.call('send',t='@Atlas kaynağın ne?');self.assertIn('gemini_ai.pdf',self.call('turn',key=r['key'])['m']['t'])
+    def test_table_remembers_files_and_old_messages(self):
+        import base64
+        text='Kulübün hedefi Türkçe modelleri sınamak. '*60+'Bütçe kodu MAVI42.'
+        doc=self.call('doc_upload',name='plan.md',data=base64.b64encode(text.encode()).decode())
+        with patch.object(a,'memory_models',return_value=['codex']),patch.object(a,'infer',return_value='OZET: Türkçe model kulübü') as model:
+            a.remember(self.k);a.remember(self.k)
+            self.assertEqual(model.call_count,1)
+            for n in range(30):a.append(self.k,-1,f'mesaj {n}')
+            model.return_value='NOT: kullanıcı kulüp kuruyor'
+            a.remember(self.k);a.remember(self.k)
+            self.assertEqual(model.call_count,2)
+            self.assertIn('mesaj 13',model.call_args.args[1]);self.assertNotIn('mesaj 14',model.call_args.args[1])
+        with patch.object(a,'infer',return_value='tamam') as model:
+            r=self.call('send',t='@Atlas naber');self.call('turn',key=r['key'])
+            request=model.call_args.args[1]
+            self.assertIn('OZET: Türkçe model kulübü',request);self.assertIn('NOT: kullanıcı',request)
+            self.assertNotIn('MAVI42',request)
+            r=self.call('send',t='@Sokrates bütçe kodu neydi');self.call('turn',key=r['key'])
+            self.assertIn('MAVI42',model.call_args.args[1])
+            self.call('doc_delete',doc=doc['id'])
+            self.assertEqual(a.documents.digests(a.DATA,self.k),{})
+    def test_readable_pages_are_not_inspected_as_images(self):
+        page=dict(key='a'*64,name='tarama.pdf',page=1,data=b'jpeg',text_chars=2000)
+        docs=[dict(id='d',name='tarama.pdf',pages=1,chars=2000,visual_count=1)]
+        with patch.object(a.documents,'list_docs',return_value=docs),patch.object(a.documents,'context',return_value='metin'), \
+                patch.object(a.documents,'visuals',side_effect=lambda *_:[dict(page)]),patch.object(a,'get_analysis',return_value=None), \
+                patch.object(a,'save_analysis'),patch.dict(a.state,models=['claude:sonnet']*len(a.state['models'])), \
+                patch.object(a,'infer',return_value='yanıt') as model:
+            r=self.call('send',t='@Atlas bunu tartışalım',docs=['d']);self.call('turn',key=r['key'])
+            self.assertEqual(model.call_count,1)
+            r=self.call('send',t='@Atlas grafik ne diyor',docs=['d']);self.call('turn',key=r['key'])
+            self.assertEqual(model.call_count,3)
     def test_eligible_only(self):
         self.assertEqual(a.handoff('Selam\nNEXT: Atlas, Feynman, Nova',[9,0],9),('Selam',[]))
         self.assertEqual(a.handoff('Atlas, neden?',[9,0],0),('Atlas, neden?',[9]))
@@ -149,6 +249,13 @@ class PortableTests(unittest.TestCase):
                 self.assertEqual(Store(data).history('existing'), [first, second])
                 self.assertEqual(len(list((data / 'legacy-backups').iterdir())), 1)
 
+    def test_notification_choice_is_saved(self):
+        self.assertTrue(a.api('preferences', {'notify': True})['notify'])
+        self.assertTrue(a.STORE.get_state()['notify'])
+        with self.assertRaises(ValueError):
+            a.api('preferences', {'notify': 'yes'})
+        a.api('preferences', {'notify': False})
+
     def test_character_round_trip(self):
         character = a.api('character_save', dict(character={
             'name': 'Deep River', 'role': 'Observer', 'prompt': 'Test assumptions.', 'topics': 'river',
@@ -215,6 +322,243 @@ class PortableTests(unittest.TestCase):
             adapter.search_memory(request)
         self.assertEqual(adapter.search_memory(request, consent=True),
                          dict(version=1, group_id='outline-group', matches=[]))
+
+class GroupFeelTests(unittest.TestCase):
+    """Reactions, double bubbles, votes, unread counts and cutting in."""
+    def setUp(self):
+        self.k=a.api('create',dict(name='Grup',ids=[9,0,7]))['id']
+        self.call('mode',auto=True,limit=4)
+        order=patch.object(a,'pick',side_effect=lambda ids,messages,count:[i for i in (7,0,9) if i in ids][:count])
+        order.start();self.addCleanup(order.stop)
+    def call(self,op,**args):
+        return a.api(op,dict(id=self.k,**args))
+    def solo(self,answer,text='@Atlas ne dersin?',**args):
+        with patch.object(a,'infer',return_value=answer) as model:
+            r=self.call('send',t=text,**args)
+            return self.call('turn',key=r['key']),model.call_args.args[1]
+    def test_markers_never_reach_the_message(self):
+        for raw,text in (('Olur.\nREACT: 👍 Atlas\nNEXT: Nova','Olur.'),('Olur. NEXT: Atlas','Olur.'),
+                         ('**REACT:** 😂 Atlas NEXT: DUR','') ,('NEXT:\nAtlas\nOlur mu dersin, bence zor',"Olur mu dersin, bence zor"),
+                         ('REACT: 🔥 Atlas\nTamam','Tamam'),('react 👍\nTamam','Tamam'),('Tamam\n`next: Atlas`','Tamam'),
+                         ('React: the library is fine','React: the library is fine')):
+            self.assertEqual(a.split_markers(raw)[0],text,raw)
+    def test_reaction_targets(self):
+        seen=[dict(i=9,t='a'),dict(i=-1,t='b'),dict(i=0,t='c'),dict(i=9,t='d'),dict(i=7,t='e')]
+        read=lambda value,speaker=7:a.read_reaction([value],seen,speaker)
+        self.assertEqual(read('😂 Atlas'),('😂',3))
+        self.assertEqual(read('❤ @Kullanıcı'),('❤️',1))
+        self.assertEqual(read('👍'),('👍',3))
+        for bad in ('🔥 Atlas','👍 Karpathy','👍 Kimse','Atlas 👍','çok iyi 👍 Atlas'):self.assertIsNone(read(bad),bad)
+        self.assertIsNone(a.read_reaction(['👍 Atlas'],[dict(i=9,t='x')]+[dict(i=-1,t='y')]*a.RECENT,7))
+    def test_character_reacts_with_a_message(self):
+        result,request=self.solo('Katılıyorum.\nREACT: ❤ Kullanıcı')
+        self.assertIn('REACT:',request)
+        self.assertEqual(result['m']['t'],'Katılıyorum.')
+        self.assertEqual(result['reactions'],[dict(at=0,r={'❤️':[9]})])
+        self.assertEqual(result['ms'],[dict(at=1,m=result['m'])])
+        self.assertEqual(self.call('history')[0]['r'],{'❤️':[9]})
+        result,request=self.solo('Olur.\nREACT: 👍 Kullanıcı')
+        self.assertNotIn('REACT:',request)
+        self.assertEqual((result['m']['t'],result['reactions']),('Olur.',[]))
+    def test_emoji_only_replaces_pass(self):
+        with patch.object(a,'infer',side_effect=['Bir\nNEXT: Atlas','İki\nNEXT: Atlas','Üç\nNEXT: Karpathy','REACT: 😂 Atlas','Sence?']):
+            self.call('mode',auto=True,limit=6)
+            r=self.call('send',t='Fikir?')
+            for _ in range(3):last=self.call('turn',key=r['key'])
+            self.assertEqual(last['next'],7)
+            result=self.call('turn',key=r['key'])
+            self.assertEqual((result['ms'],result['reactions']),([],[dict(at=3,r={'😂':[7]})]))
+            self.assertNotIn('m',result)
+            self.assertNotIn('next',self.call('turn',key=r['key']))
+        self.assertEqual([m['t'] for m in self.call('history')],['Fikir?','Bir','İki','Üç','Sence?'])
+        result,_=self.solo('👍')
+        self.assertEqual(result['ms'],[]);self.assertEqual(result['reactions'][0]['r'],{'👍':[9]})
+    def test_user_reactions(self):
+        self.solo('Merhaba')
+        self.assertEqual(self.call('react',at=1,e='👍'),dict(at=1,r={'👍':[-1]}))
+        self.assertIn('Atlas: Merhaba [Kullanıcı: 👍]',a.prompt(0,a.history(self.k),False))
+        self.assertEqual(self.call('react',at=1,e='❤'),dict(at=1,r={'❤️':[-1]}))
+        self.assertEqual(self.call('react',at=1,e='❤️'),dict(at=1,r={}))
+        self.assertNotIn('r',self.call('history')[1])
+        for bad in (dict(at=2,e='👍'),dict(at=-1,e='👍'),dict(at=True,e='👍'),dict(at=1,e='🔥'),dict(at=1)):
+            with self.assertRaises(ValueError):self.call('react',**bad)
+        r=self.call('send',t='@Atlas devam');self.call('react',at=1,e='👍')
+        self.assertEqual(a.RUN[self.k]['key'],r['key'])
+    def test_parallel_turns_with_reactions(self):
+        import threading
+        both=threading.Barrier(3,timeout=10)
+        def write(*args,**kwargs):
+            both.wait()
+            free=[]
+            probe=threading.Thread(target=lambda:free.append(a.LOCK.acquire(timeout=5) and (a.LOCK.release() or True)))
+            probe.start();probe.join(6)
+            assert free==[True]
+            return f'fikir {threading.get_ident()}\nREACT: 👍 Kullanıcı'
+        with patch.object(a,'infer',write):
+            r=self.call('send',t='Konuşun');results=[]
+            a.RUN[self.k]['limit']=10
+            threads=[threading.Thread(target=lambda i=i:results.append(self.call('turn',key=r['key'],i=i))) for i in r['wave']]
+            for t in threads:t.start()
+            for t in threads:t.join(15)
+        h=self.call('history')
+        self.assertEqual(sorted(x['at'] for x in results),[1,2,3])
+        self.assertEqual(sorted(h[0]['r']['👍']),[0,7,9])
+        self.assertEqual(max((x['reactions'][0]['r']['👍'] for x in results),key=len),h[0]['r']['👍'])
+    def test_reactions_with_messages_are_capped(self):
+        with patch.object(a,'infer',side_effect=[f'{n}\nREACT: 👍 Kullanıcı' for n in range(3)]):
+            r=self.call('send',t='Konuşun')
+            runs=[]
+            with a.LOCK:
+                for i in r['wave']:runs.append(a.run_api('turn',dict(id=self.k,key=r['key'],i=i)))
+            for turn in runs:a.perform_turn(*turn)
+        self.assertEqual(self.call('history')[0]['r'],{'👍':[7,0]})
+    def test_double_bubble_is_one_turn(self):
+        with patch.object(a,'infer',side_effect=['Yok ya ||| zor iş bu\nNEXT: DUR','Bir ||| iki','Üç','Sence?']) as model:
+            r=self.call('send',t='Fikir?')
+            first=self.call('turn',key=r['key'])
+            self.assertIn('|||',model.call_args.args[1])
+            self.assertEqual([(x['at'],x['m']['t'],x['m'].get('more')) for x in first['ms']],[(1,'Yok ya',None),(2,'zor iş bu',True)])
+            self.assertEqual((first['at'],first['m']),(1,first['ms'][0]['m']))
+            self.assertEqual(self.call('turn',key=r['key'])['m']['t'],'Bir iki')
+            self.assertNotIn('|||',model.call_args.args[1])
+            self.assertEqual(len(self.call('turn',key=r['key'])['wave']),1)
+            self.assertNotIn('next',self.call('turn',key=r['key']))
+            self.assertIn('Bu turu sen kapatıyorsun',model.call_args.args[1])
+        self.assertEqual(len(self.call('history')),6)
+    def test_vote(self):
+        answers={9:'VOTE: evet\nUcuz ve hızlı.',0:'VOTE: Evet.\nDenemeden bilemeyiz.',7:'Kararsızım aslında'}
+        with patch.object(a,'infer',side_effect=lambda model,request,*_:answers[next(i for i in answers if f"yaz: {a.character_name(i)} " in request)]) as model:
+            r=self.call('send',t='/oyla @Atlas Yapalım mı?')
+            self.assertEqual((r['kind'],r['wave']),('vote',[9,0,7]))
+            results=[self.call('turn',key=r['key']) for _ in range(3)]
+        self.assertEqual([x['m'].get('vote') for x in results],['Evet','Evet',None])
+        self.assertEqual([x['m']['t'] for x in results],['Ucuz ve hızlı.','Denemeden bilemeyiz.','Kararsızım aslında'])
+        self.assertNotIn('next',results[-1]);self.assertNotIn(self.k,a.RUN)
+        for request in (c.args[1] for c in model.call_args_list):
+            self.assertNotIn('/oyla',request);self.assertNotIn('NEXT:',request);self.assertNotIn('Ucuz',request)
+            self.assertIn('en fazla 12 kelimelik',request)
+        _,request=self.solo('Tamam')
+        self.assertIn('(oy: Evet)',request)
+        self.assertEqual(self.call('send',t='selam')['kind'],'chat')
+    def test_vote_without_a_question(self):
+        with self.assertRaisesRegex(ValueError,'vote_empty'):self.call('send',t='/vote')
+        self.assertEqual(self.call('history'),[])
+        self.solo('Kırmızı mı mavi mi?')
+        with patch.object(a,'infer',return_value='VOTE: Mavi') as model:
+            r=self.call('send',t='/oyla');turn=self.call('turn',key=r['key'])
+        self.assertIn('Soru yazılmadı',model.call_args.args[1])
+        self.assertEqual((turn['m']['t'],turn['m']['vote']),('Mavi','Mavi'))
+        self.assertEqual(self.call('send',t='/oyla',q=1)['kind'],'vote')
+        self.assertEqual(self.call('continue')['kind'],'vote')
+    def test_vote_labels(self):
+        for raw,expected in (('VOTE: **Evet**\nneden','neden|Evet'),('OY: hayır\nzor','zor|Hayır'),('VOTE: istanbul\nx','x|İstanbul'),
+                             ('VOTE: Evet, çünkü bence çok ucuz','çünkü bence çok ucuz|Evet'),('VOTE:\nEvet\nucuz','ucuz|Evet'),
+                             ('VOTE: bence buna hiç gerek yok\nyok','bence buna hiç gerek yok\nyok|None'),('Bilmem','Bilmem|None')):
+            self.assertEqual('|'.join(map(str,a.read_vote(raw,'tr'))),expected,raw)
+        self.assertEqual(a.read_vote('VOTE: MAVİ\nx','tr',['Mavi'])[1],'Mavi')
+    def test_overview_and_seen(self):
+        mine=lambda:a.api('overview',{})['groups'][self.k]
+        self.assertEqual(mine(),dict(count=0,unread=0,last=None))
+        with patch.object(a,'infer',return_value='Selam ||| naber'):
+            r=self.call('send',t='@Atlas selam');self.assertEqual(mine()['unread'],0);self.call('turn',key=r['key'])
+        view=mine();self.assertEqual((view['count'],view['unread']),(3,2));self.assertEqual(set(view['last']),{'i','t','ts'})
+        self.assertEqual(self.call('seen',count=2),{});self.assertEqual(mine()['unread'],1)
+        self.call('seen',count=99);self.call('seen',count=1);self.assertEqual(mine()['unread'],0);self.assertEqual(mine()['last']['t'],'naber')
+        a.append(self.k,9,'yeni');self.assertEqual(mine()['unread'],1)
+        for bad in (-1,True,None):
+            with self.assertRaises(ValueError):self.call('seen',count=bad)
+    def test_upgrade_starts_out_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store=Store(Path(folder))
+            store.append('g',dict(i=9,t='eski',q=None,ts=1),dict(i=9,t='eski 2',q=None,ts=2))
+            with store.connection() as conn:conn.execute('DROP TABLE seen')
+            store=Store(Path(folder));self.assertEqual(store.overview(['g'])['g']['unread'],0)
+            store.append('g',dict(i=9,t='yeni',q=None,ts=3))
+            self.assertEqual(Store(Path(folder)).overview(['g'])['g']['unread'],1)
+    def test_cutting_in(self):
+        import threading
+        writing,release=threading.Event(),threading.Event()
+        def slow(model,request,k,run,images=None):
+            if run['key']==first['key'] and run['n']:
+                writing.set();release.wait(10)
+                return 'geç kaldım\nREACT: 👎 Kullanıcı'
+            return 'erken fikir' if run['key']==first['key'] else 'yeni konu'
+        with patch.object(a,'infer',side_effect=slow) as model:
+            first=self.call('send',t='Eski konu');self.call('turn',key=first['key'])
+            late=[];thread=threading.Thread(target=lambda:late.append(self.call('turn',key=first['key'])));thread.start()
+            self.assertTrue(writing.wait(10))
+            second=self.call('send',t='Bir dakika, bütçe ne olacak?')
+            release.set();thread.join(10)
+            self.assertEqual(late,[{}])
+            self.assertEqual([m['t'] for m in self.call('history')],['Eski konu','erken fikir','Bir dakika, bütçe ne olacak?'])
+            self.assertNotIn('👎',str(self.call('history')))
+            self.assertEqual(self.call('turn',key=first['key']),{})
+            self.call('turn',key=second['key']);request=model.call_args.args[1]
+            for part in ('erken fikir','bütçe ne olacak','araya girdi'):self.assertIn(part,request)
+            third=self.call('send',t='Bir de şu var');self.call('send',t='ve şu');r=a.RUN[self.k]
+            self.assertEqual(r['interrupted'],dict(spoken=False));self.call('stop')
+            r=self.call('send',t='Yeni');self.call('turn',key=r['key']);self.assertNotIn('araya girdi',model.call_args.args[1])
+    def test_cutting_in_kills_the_process(self):
+        import sys,threading,time
+        a.api('model',dict(i=9,model='codex'));self.addCleanup(a.api,'model',dict(i=9,model=None))
+        with patch.object(providers,'command',return_value=[sys.executable,'-c','import time;time.sleep(60)']),patch.object(providers,'signed_in',return_value=True):
+            r=self.call('send',t='@Atlas uzun iş');run=a.RUN[self.k];late=[]
+            thread=threading.Thread(target=lambda:late.append(self.call('turn',key=r['key'])));thread.start()
+            end=time.time()+15
+            while not (run.get('slots') and run['slots'][0].get('proc')) and time.time()<end:time.sleep(.02)
+            process=run['slots'][0]['proc'];self.assertIsNone(process.poll())
+            self.call('send',t='@Atlas boşver');thread.join(10)
+            self.assertIsNotNone(process.poll());self.assertEqual(late,[{}])
+        self.call('stop')
+    def test_stop_drops_late_emoji(self):
+        r=self.call('send',t='@Atlas x')
+        with patch.object(a,'infer',lambda *_:(self.call('stop'),'👍')[1]):self.assertEqual(self.call('turn',key=r['key']),{})
+        self.assertNotIn('r',self.call('history')[0])
+    def test_prompts_stay_short_and_bilingual(self):
+        a.append(self.k,-1,'/oyla');h=a.history(self.k)
+        self.assertIn('Kullanıcı: (oylama istedi)',a.prompt(9,h,False))
+        for language in ('tr','en'):
+            a.api('preferences',dict(language=language));self.addCleanup(a.api,'preferences',dict(language='tr'))
+            for stage in ('open','react','close','vote'):
+                request=a.prompt(9,h,stage=='react',stage,{'react','bubble'} if stage in ('open','react') else ())
+                self.assertLess(len(request)-len(a.state['characters'][9]['prompt']),1700,(language,stage))
+
+
+class RememberTests(unittest.TestCase):
+    def setUp(self):
+        import base64
+        self.k=a.api('create',dict(name='Hafıza',ids=[9,0]))['id']
+        self.doc=a.api('doc_upload',dict(id=self.k,name='plan.md',data=base64.b64encode(('Uzun bir plan. '*200).encode()).decode()))['id']
+        models=patch.object(a,'memory_models',return_value=['codex']);models.start();self.addCleanup(models.stop)
+    def test_aliases_are_saved(self):
+        with patch.object(a,'infer',return_value='ham'),patch.object(a.shared,'split_digest',return_value=('Özet',{'plan':['taslak']}),create=True), \
+                patch.object(a.documents,'save_digest') as save:
+            a.remember(self.k)
+        self.assertEqual(save.call_args.args[1:],(self.k,self.doc,'Özet',{'plan':['taslak']}))
+    def test_forgotten_summary_stays_forgotten(self):
+        with patch.object(a.documents,'digests',return_value={self.doc:''}),patch.object(a,'infer',return_value='olur') as model:
+            a.remember(self.k);self.assertEqual(model.call_count,0)
+            r=a.api('send',dict(id=self.k,t='@Atlas naber'));a.api('turn',dict(id=self.k,key=r['key']))
+            self.assertIn('- plan.md\n',model.call_args.args[1])
+    def test_edits_during_a_summary_win(self):
+        for edit in ('Benim özetim',''):
+            store={}
+            with patch.object(a.documents,'digests',side_effect=lambda *_:dict(store)),patch.object(a.documents,'save_digest') as save, \
+                    patch.object(a,'infer',side_effect=lambda *_:store.update({self.doc:edit}) or 'Modelin özeti'):
+                a.remember(self.k)
+            save.assert_not_called()
+        grown=[dict(id=self.doc,name='plan.md',chars=9999)]
+        with patch.object(a.documents,'list_docs',side_effect=[[dict(grown[0],chars=5000)],grown]),patch.object(a.documents,'save_digest') as save, \
+                patch.object(a,'infer',return_value='Eski metnin özeti'):
+            a.remember(self.k)
+        save.assert_not_called()
+        for n in range(30):a.append(self.k,-1,f'mesaj {n}')
+        def edited(*_):
+            a.STORE.save_notes(self.k,0,'Benim notum')
+            return 'Modelin notu'
+        with patch.object(a.documents,'digests',return_value={self.doc:'x'}),patch.object(a,'infer',side_effect=edited):
+            a.remember(self.k);self.assertEqual(a.STORE.notes(self.k),(0,'Benim notum'))
+        self.assertNotIn(self.k,a.JOBS)
 
 
 if __name__=='__main__':unittest.main()
