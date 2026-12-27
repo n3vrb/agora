@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 os.environ['AGORA_DATA']=tmp.name
 import agora as a
@@ -238,7 +239,12 @@ class PortableTests(unittest.TestCase):
                 store = Store(data)
                 self.assertEqual(store.history('existing'), [first, second])
                 self.assertEqual(store.history('other'), [])
-                self.assertEqual(store.get_state()['groups'], settings['groups'])
+                # 3 was the old default, so it becomes automatic (0). A length someone chose stays.
+                self.assertEqual(store.get_state()['groups'], [dict(settings['groups'][0], limit=0)])
+                changed = store.get_state()
+                changed['groups'][0]['limit'] = 3
+                store.save_state(changed)
+                self.assertEqual(store.get_state()['groups'][0]['limit'], 3)
                 self.assertEqual(store.get_state()['models'], settings['models'])
                 self.assertEqual(json.loads(settings_path.read_text(encoding='utf-8')), settings)
                 self.assertEqual(old.execute('SELECT count(*) FROM messages').fetchone()[0], 4)
@@ -412,7 +418,35 @@ class GroupFeelTests(unittest.TestCase):
                 for i in r['wave']:runs.append(a.run_api('turn',dict(id=self.k,key=r['key'],i=i)))
             for turn in runs:a.perform_turn(*turn)
         self.assertEqual(self.call('history')[0]['r'],{'👍':[7,0]})
+    def test_people_in_files_are_not_the_user(self):
+        messages=[dict(i=-1,t='Merhaba',q=None,ts=1)]
+        for language,rule in (('tr','kullanıcıya onların adıyla seslenme'),('en','Never call the user by such a name')):
+            with patch.dict(a.state,language=language):
+                self.assertIn(rule,a.prompt(0,messages,False))
+    def test_chosen_limit_is_never_exceeded(self):
+        for limit in range(2,11):
+            self.call('mode',auto=True,limit=limit)
+            before=len(self.call('history'))
+            with patch.object(a,'infer',side_effect=lambda *x,**y:f'{uuid4().hex} ||| {uuid4().hex}\nNEXT: Atlas, Nova'):
+                r=self.call('send',t='Fikir tartışalım mı?')
+                while 'key' in r and self.k in a.RUN:self.call('turn',key=r['key'])
+            self.assertLessEqual(len(self.call('history'))-before-1,limit)
+    def test_automatic_length_follows_the_message(self):
+        group=dict(ids=list(range(10)),limit=0)
+        size=lambda text,**x:a.round_limit(group,text,**x)
+        self.assertEqual([size('teşekkürler'),size('Selam!'),size('film izleyelim'),size('sence hangisi daha iyi olur'),size('bu fikri tartışalım, nasıl büyütürüz?')],[1,1,3,4,6])
+        self.assertEqual(size('nasıl '*50,docs=True),8)
+        self.assertEqual(a.round_limit(dict(ids=[0,1],limit=0),'nasıl '*50),4)
+        self.assertEqual(a.round_limit(dict(ids=[0,1],limit=9),'selam'),9)
+    def test_automatic_round_ends_when_openers_are_done(self):
+        self.call('mode',auto=True,limit=0)
+        with patch.object(a,'infer',side_effect=['Bir\nNEXT: DUR','İki\nNEXT: DUR','Üç\nNEXT: DUR','Sence?']):
+            r=self.call('send',t='Bu fikri nasıl tartışalım?')
+            while self.k in a.RUN:self.call('turn',key=r['key'])
+        self.assertEqual([m['t'] for m in self.call('history')][-1],'Sence?')
+        self.assertEqual(len(self.call('history')),5)
     def test_double_bubble_is_one_turn(self):
+        self.call('mode',auto=True,limit=5)
         with patch.object(a,'infer',side_effect=['Yok ya ||| zor iş bu\nNEXT: DUR','Bir ||| iki','Üç','Sence?']) as model:
             r=self.call('send',t='Fikir?')
             first=self.call('turn',key=r['key'])

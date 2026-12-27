@@ -19,7 +19,8 @@ const copy = {
   deep: ['Bu tur için ayrıntılı yanıt iste', 'Ask for a detailed reply this turn'],
   auto: ['Serbest tartışma', 'Free discussion'], round: ['Sırayla sohbet', 'Take turns'],
   limit: ['Tartışma mesaj sınırı', 'Discussion message limit'],
-  max: ['En fazla', 'Up to'], shortcut: ['Enter ↵ gönder · Shift + Enter yeni satır', 'Enter ↵ to send · Shift + Enter for a new line'],
+  max: ['En fazla', 'Up to'], autoLimit: ['Otomatik', 'Automatic'],
+  autoLimitHint: ['Konuya göre 1–8 mesaj', '1–8 messages, depending on the topic'], shortcut: ['Enter ↵ gönder · Shift + Enter yeni satır', 'Enter ↵ to send · Shift + Enter for a new line'],
   you: ['Sen', 'You'], reply: ['Yanıtla', 'Reply'], cancelReply: ['Yanıtı iptal et', 'Cancel reply'],
   sending: ['Gönderiliyor…', 'Sending…'], switching: ['Sohbet açılıyor…', 'Opening conversation…'],
   thinking: ['yazıyor…', 'is writing…'], retry: ['Tekrar dene', 'Try again'],
@@ -326,8 +327,9 @@ function draw() {
   $('auto').hidden = one;
   $('auto').setAttribute('aria-checked', String(group.auto));
   $('limit').hidden = one || !group.auto;
-  $('limit').innerHTML = Array.from({length:9}, (_, i) => `<option value="${i + 2}">${tr('max')} ${i + 2}</option>`).join('');
+  $('limit').innerHTML = `<option value="0">${tr('autoLimit')}</option>` + Array.from({length:9}, (_, i) => `<option value="${i + 2}">${tr('max')} ${i + 2}</option>`).join('');
   $('limit').value = String(group.limit);
+  $('limit').title = group.limit ? tr('limit') : tr('autoLimitHint');
   $('onboarding').innerHTML = state.onboarding ? '' :
     `<div class="setup-card"><span class="setup-symbol">${icon('link')}</span><span>${tr('modelSetup')}</span>${button('settings', tr('setup') + icon('chevron'), '', 'setup-action')}</div>`;
 }

@@ -29,7 +29,7 @@ Bulut sağlayıcıları, karakterlerin bağlama uygun yanıt verebilmesi için s
 
 - En az iki karakterle masa oluştur veya bir masayı düzenle. Ayrı bir sohbet için **Baş başa** bölümünden karakter seç.
 - **Yanıtla** ile bir mesajın yazarına söz ver veya **@** kullanarak katılımcıları çağır. `@herkes` tüm katılımcıları çağırır. Ayrıntılı cevap için `/detay` kullan.
-- **Serbest tartışma** modunda ilk karakterler aynı anda yazar, sonra birbirlerine tepki verir. Son söz alan konuyu toparlayıp sana bir soru sorar. Toplam yanıt sayısını 2–10 arasında sen belirlersin.
+- **Serbest tartışma** modunda ilk karakterler aynı anda yazar, sonra birbirlerine tepki verir. Son söz alan konuyu toparlayıp sana bir soru sorar. **Otomatik** seçiliyken tur, yazdığına göre 1–8 mesaj sürer ve yeni bir şey çıkmazsa erken biter. İstersen 2–10 arasında kesin bir üst sınır da seçebilirsin. Adıyla çağırdığın karakterler ve `/oyla` bu sınıra girmez.
 - Masaya eklediğin dosyalar masanın hafızasında kalır. Dosyalar ve eski mesajlar bir kez özetlenir, karakterler bu ortak özeti kullanır. Kaynak görmek için “kaynağı ne?” diye sor.
 - **Durdur** ile turu kapat.
 - **Karakterler** bölümünden ad, avatar, kişilik yönergesi, ilgi alanları, ton, üslup ve bakış açısı düzenlenebilir. Karakter tanımlarını JSON olarak içe veya dışa aktarabilirsin.
@@ -52,13 +52,13 @@ python -X utf8 agora.py --open
 
 Kaynaktan başlatıldığında varsayılan bağlantı noktası 8741’dir. Ayrı bir örnek açmak için `AGORA_PORT` ve `AGORA_DATA` kullan. Arka uç testlerini `python -X utf8 -m unittest -v test_agora test_documents test_monitor test_ocr` ile çalıştır.
 
-Yerel 1.3.0 x64 yükleyicisini derlemek için PowerShell 7, Python (`pypdf`, `Pillow 13.0.0` ve `pypdfium2 5.15.2` ile), Node.js ve npm, Rust MSVC ve Visual Studio C++ Build Tools gerekir.
+Yerel 1.3.1 x64 yükleyicisini derlemek için PowerShell 7, Python (`pypdf`, `Pillow 13.0.0` ve `pypdfium2 5.15.2` ile), Node.js ve npm, Rust MSVC ve Visual Studio C++ Build Tools gerekir.
 
 ```powershell
 pwsh -File .\desktop\build.ps1
 ```
 
-Yerel derleme yükleyiciyi `desktop/dist/Agora_1.3.0_x64-setup.exe` yoluna yazar. Derleme seçenekleri için [Windows paketleme](desktop/README.md) belgesine bak.
+Yerel derleme yükleyiciyi `desktop/dist/Agora_1.3.1_x64-setup.exe` yoluna yazar. Derleme seçenekleri için [Windows paketleme](desktop/README.md) belgesine bak.
 
 ## Belge paylaşımı ve canlı kotalar
 

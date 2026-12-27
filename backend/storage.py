@@ -38,7 +38,7 @@ def data_lease(data):
 
 
 def new_group(name, ids):
-    return dict(id=uuid.uuid4().hex, name=name, ids=ids, auto=False, limit=3)
+    return dict(id=uuid.uuid4().hex, name=name, ids=ids, auto=False, limit=0)
 
 
 class Store:
@@ -128,6 +128,12 @@ class Store:
         with self.connection() as conn:
             state = json.loads(conn.execute('SELECT content FROM settings WHERE id = 1').fetchone()[0])
         state.setdefault('theme', 'light')
+        if not state.get('auto_limit'):
+            # 3 used to be the default. Limit 0 lets the length follow the topic.
+            for group in state.get('groups', []):
+                if group.get('limit') == 3:
+                    group['limit'] = 0
+            state['auto_limit'] = True
         return state
 
     def save_state(self, state):

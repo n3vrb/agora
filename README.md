@@ -29,7 +29,7 @@ Cloud providers receive conversation context so characters can answer in charact
 
 - Create or edit a table with two or more characters. Choose a name under **One to one** for a separate conversation.
 - Use **Reply** to ask the author of a message, or use **@** to name participants. Type `@herkes` to invite everyone. Use `/detay` for a detailed answer.
-- In **Free discussion**, the first characters write at the same time and then react to each other. The last one wraps up and asks you a question. You set the total number of replies, from 2 to 10.
+- In **Free discussion**, the first characters write at the same time and then react to each other. The last one wraps up and asks you a question. On **Automatic**, a round runs from 1 to 8 messages depending on what you write and ends early when nothing new comes up. You can also choose a strict maximum from 2 to 10. Characters you mention by name and `/vote` are not limited by it.
 - Files you attach stay in the table’s memory. Files and older messages are summarized once and every character uses that shared summary. Ask for the source to see file names and pages.
 - Use **Stop** to end a turn.
 - Use **Characters** to create or edit names, avatars, prompts, interests, tone, style and perspective. Import and export character definitions as JSON.
@@ -52,13 +52,13 @@ python -X utf8 agora.py --open
 
 The source launcher uses port 8741 by default. Set `AGORA_PORT` and `AGORA_DATA` to start an isolated instance. Run the backend tests with `python -X utf8 -m unittest -v test_agora test_documents test_monitor test_ocr`.
 
-Build the local 1.3.0 x64 installer with PowerShell 7, Python (with `pypdf`, `Pillow 13.0.0`, and `pypdfium2 5.15.2`), Node.js and npm, Rust MSVC and Visual Studio C++ Build Tools:
+Build the local 1.3.1 x64 installer with PowerShell 7, Python (with `pypdf`, `Pillow 13.0.0`, and `pypdfium2 5.15.2`), Node.js and npm, Rust MSVC and Visual Studio C++ Build Tools:
 
 ```powershell
 pwsh -File .\desktop\build.ps1
 ```
 
-The local build writes the installer to `desktop/dist/Agora_1.3.0_x64-setup.exe`. See [Windows packaging](desktop/README.md) for build options.
+The local build writes the installer to `desktop/dist/Agora_1.3.1_x64-setup.exe`. See [Windows packaging](desktop/README.md) for build options.
 
 ## Shared files and live allowances
 
