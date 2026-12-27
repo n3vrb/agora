@@ -1,0 +1,473 @@
+/* Agora group-scoped document attachment UI */
+
+#doc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 2px 7px;
+}
+
+#doc-chips:empty {
+  display: none;
+}
+
+.doc-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: min(260px, 100%);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.25;
+  overflow: hidden;
+  transition: border-color 150ms, background-color 150ms;
+}
+
+.doc-chip:hover {
+  border-color: var(--accent);
+}
+
+.doc-chip-main {
+  min-width: 0;
+  min-height: 30px;
+  padding: 3px 4px 3px 7px;
+  gap: 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  justify-content: flex-start;
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.doc-chip-main:hover,
+.doc-chip-main:active {
+  background: transparent;
+}
+
+.doc-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-chip-remove {
+  flex: none;
+  width: 28px;
+  min-width: 28px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 0 8px 8px 0;
+  color: var(--muted);
+}
+
+.doc-chip-remove:hover {
+  color: var(--accent);
+  background: var(--active);
+}
+
+.doc-chip-remove svg {
+  width: 13px;
+  height: 13px;
+}
+
+.doc-ext {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.1;
+}
+
+.doc-attach {
+  position: relative;
+  min-width: 44px;
+  color: var(--muted);
+  gap: 5px;
+  padding: 7px 10px;
+}
+
+.doc-attach:hover {
+  color: var(--accent);
+}
+
+.doc-attach.has-docs {
+  color: var(--accent);
+  background: var(--soft);
+  border-color: var(--line);
+}
+
+.doc-attach.has-docs:hover {
+  background: var(--active);
+  border-color: var(--accent);
+}
+
+.doc-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-strong);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Modal */
+
+dialog.doc-modal {
+  width: min(580px, calc(100% - 26px));
+}
+
+.doc-modal-body {
+  display: grid;
+  gap: 14px;
+}
+
+.doc-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.48;
+}
+
+.doc-info-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--soft);
+  color: var(--accent);
+}
+
+.doc-info-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.doc-info-copy {
+  min-width: 0;
+}
+
+.doc-info-copy strong {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+
+.doc-info-copy p {
+  margin: 0;
+}
+
+/* Dropzone */
+
+.doc-dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 15px;
+  border: 1.5px dashed var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  transition: border-color 150ms, background-color 150ms;
+}
+
+.doc-dropzone:hover,
+.doc-dropzone.dragover {
+  border-color: var(--accent);
+  background: var(--soft);
+}
+
+.doc-dropzone.uploading {
+  opacity: 0.78;
+}
+
+.doc-dropzone-lead {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.doc-dropzone-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--accent);
+}
+
+.doc-dropzone-text {
+  min-width: 0;
+}
+
+.doc-dropzone-text strong {
+  display: block;
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.doc-dropzone-text small {
+  margin-top: 2px;
+}
+
+.doc-upload-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.doc-feedback {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.doc-feedback.doc-hint {
+  background: var(--soft);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.doc-modal .form-error {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* List header and items */
+
+.doc-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.doc-list-head h3 {
+  font-size: 17px;
+  font-family: var(--heading);
+}
+
+.doc-counter {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--quote);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.doc-counter.is-active {
+  background: var(--soft);
+  color: var(--accent);
+}
+
+.doc-counter.is-full {
+  background: var(--active);
+  color: var(--accent);
+}
+
+.doc-list {
+  display: grid;
+  gap: 8px;
+  max-height: min(320px, 42dvh);
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.doc-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 4px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--card);
+  transition: border-color 150ms, background-color 150ms, opacity 150ms;
+}
+
+.doc-item:hover {
+  border-color: var(--accent);
+}
+
+.doc-item.is-selected {
+  background: var(--soft);
+  border-color: var(--accent);
+}
+
+.doc-item.is-capped {
+  opacity: 0.68;
+}
+
+.doc-item-toggle {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 6px 8px;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+}
+
+.doc-item-toggle:hover,
+.doc-item-toggle:active {
+  background: transparent;
+}
+
+.doc-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: transparent;
+  transition: background-color 150ms, border-color 150ms, color 150ms;
+}
+
+.doc-item.is-selected .doc-check {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #fff;
+}
+
+.doc-check svg {
+  width: 13px;
+  height: 13px;
+}
+
+.doc-item-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.doc-item-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.doc-item-name strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.doc-item-meta small {
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-item-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.doc-delete-btn {
+  width: 38px;
+  min-height: 38px;
+  color: var(--muted);
+}
+
+.doc-delete-btn:hover {
+  color: var(--accent);
+}
+
+.doc-delete-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.doc-confirm-btn,
+.doc-cancel-btn {
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.doc-footer {
+  justify-content: space-between;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.doc-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (max-width: 560px) {
+  .doc-dropzone {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .doc-upload-btn {
+    width: 100%;
+  }
+
+  .doc-chip {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 420px) {
+  .doc-item {
+    flex-wrap: wrap;
+  }
+
+  .doc-item-actions {
+    margin-left: auto;
+  }
+}

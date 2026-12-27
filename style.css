@@ -390,3 +390,9 @@ legend { padding: 0 5px; font-weight: 650; }
 @media (prefers-reduced-motion: reduce) {
   *, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
+
+#quota-live {display:block;margin-bottom:25px}
+.qrow{display:grid;grid-template-columns:1fr auto;gap:5px;padding:10px 0;font-size:13px;border-bottom:1px solid var(--line)}
+.qrow strong{color:var(--rust);font-weight:600;text-align:right}
+.qrow progress,.qrow small{grid-column:1/-1;width:100%;accent-color:#b65332}
+.qrow progress{height:8px}

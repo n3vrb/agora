@@ -24,6 +24,9 @@ if (-not (Test-Path $tauri)) {
     npm.cmd install --prefix $tooling --no-save --no-audit --no-fund "@tauri-apps/cli@$tauriVersion"
 }
 
+if (-not (Test-Path (Join-Path $packaging 'pypdf/__init__.py'))) {
+    python -m pip install --disable-pip-version-check --target $packaging "pypdf==6.19.0"
+}
 $previousPythonPath = $env:PYTHONPATH
 $previousCargoTarget = $env:CARGO_TARGET_DIR
 $previousPyInstallerConfig = $env:PYINSTALLER_CONFIG_DIR
@@ -34,7 +37,7 @@ try {
     Push-Location $workspace
     try {
         python (Join-Path $PSScriptRoot 'make_icon.py')
-        $assets = @('index.html', 'app.js', 'style.css', 'portraits.png')
+        $assets = @('index.html', 'app.js', 'style.css', 'doc-ui.js', 'doc-ui.css', 'portraits.png')
         foreach ($folder in @('backend', 'providers', 'integrations', 'characters', 'memory', 'assets')) {
             if (Test-Path -LiteralPath $folder -PathType Container) {
                 $assets += Get-ChildItem -LiteralPath $folder -Recurse -File |

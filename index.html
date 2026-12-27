@@ -7,6 +7,8 @@
   <title>Agora · Fikir masası</title>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
+  <link rel="stylesheet" href="doc-ui.css">
+  <script src="doc-ui.js" defer></script>
 </head>
 <body>
   <nav id="nav" aria-label="Sohbetler">
@@ -34,6 +36,7 @@
       <button id="menu" class="icon" data-action="menu" data-icon="menu" data-tip="chats"></button>
       <div id="title" class="chat-title"></div>
       <div class="header-actions">
+        <button id="quota-quick" data-action="setting-tab" data-n="usage" data-tip="usage" data-icon="chart" class="icon"></button>
         <button id="edit" class="icon" data-action="edit" data-icon="edit" data-tip="editGroup"></button>
         <button id="toggle-members" class="icon" data-action="members" data-icon="sidebar" data-tip="participants" aria-controls="aside" aria-expanded="true"></button>
       </div>

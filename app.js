@@ -156,6 +156,7 @@ function avatar(id, size = 38) {
 }
 
 async function api(action, data = {}) {
+  if (["docs","doc_upload","doc_delete"].includes(action)) data.id ??= group.id;
   const response = await fetch('/' + action, {
     method: 'POST',
     headers: {'Content-Type':'application/json'},
@@ -238,7 +239,7 @@ function draw() {
       'nav-entry' + (active ? ' active' : ''), active ? 'aria-current="page"' : '');
   }).join('');
   $('members').innerHTML = group.ids.map(id => button('profile', avatar(id, 39) +
-    `<span class="person-lines"><strong>${esc(name(id))}</strong><small>${esc(role(id))}</small><small class="person-provider">${esc(provider(model(id)))}</small></span>${icon('chevron')}`, id, 'person')).join('');
+    `<span class="person-lines"><strong>${esc(name(id))}</strong><small>${esc(role(id))}</small><small class="person-provider">${esc(modelLabel(model(id)))}</small></span>${icon('chevron')}`, id, 'person')).join('');
   $('member-count').textContent = group.ids.length + ' ' + tr(one ? 'member' : 'members');
   $('title').innerHTML = `<span class="header-symbol">${one ? avatar(group.ids[0], 36) : icon('temple')}</span><div><h1>${esc(one ? name(group.ids[0]) : group.name)}</h1><small>${esc(tr(one ? 'direct' : group.auto ? 'auto' : 'round'))}</small></div>`;
   $('edit').hidden = one;
@@ -273,9 +274,9 @@ function timeline(scroll = true) {
     const me = message.i < 0, cited = history[message.q];
     return `<article id="message-${index}" class="message ${me ? 'me' : ''}" tabindex="-1">
       ${me ? '' : avatar(message.i, 36)}<div class="message-content"><div class="message-meta"><strong>${esc(name(message.i))}</strong>
-      ${message.model ? `<small title="${esc(message.model)}">${esc(provider(message.model))}</small>` : ''}
+      ${message.model ? `<small title="${esc(message.model)}">${esc(modelLabel(message.model))}</small>` : ''}
       <time>${esc(asTime(message.ts))}</time></div>
-      <div class="bubble">${cited ? `<blockquote><strong>${esc(name(cited.i))}</strong> ${esc(cited.t)}</blockquote>` : ''}<div>${esc(message.t)}</div></div></div>
+      <div class="bubble">${cited ? `<blockquote><strong>${esc(name(cited.i))}</strong> ${esc(cited.t)}</blockquote>` : ''}<div>${esc(message.t)}</div>${(message.docs??[]).map(d=>'<small>↳ '+esc(d.name)+'</small>').join('')}</div></div>
       ${!me && group.ids.includes(message.i) ? iconButton('reply','reply',tr('reply') + ' · ' + name(message.i),index,'icon message-reply') : ''}</article>`;
   }).join('');
   if (scroll) feed.scrollTop = feed.scrollHeight;
@@ -319,6 +320,7 @@ async function switchTo(next) {
   const current = epoch;
   if (group) drafts.set(group.id, input.value);
   group = next;
+  window.agoraDocs?.reset();
   history = [];
   quote();
   input.value = drafts.get(group.id) ?? '';
@@ -347,7 +349,7 @@ async function send(retry = false) {
   const id = group.id, current = ++epoch;
   setActivity(tr('sending'), true);
   try {
-    let result = await api(retry ? 'continue' : 'send', {id,t:message,q:quoted});
+    let result = await api(retry ? 'continue' : 'send', {id,t:message,q:quoted,docs:window.agoraDocs?.ids()??[]});
     if (current !== epoch) return;
     if (!retry) {
       input.value = '';
@@ -461,7 +463,7 @@ function settings(tab = 'connections') {
   const current = ++dialogVersion;
   const panel = {connections:connectPanel, models:modelsPanel, appearance:appearancePanel, integrations:integrationsPanel};
   let contents;
-  if (tab === 'usage') contents = `<div class="setting-intro"><h3>${tr('usageTitle')}</h3><p>${tr('usageInfo')}</p>
+  if (tab === 'usage') contents = `<section id="quota-live"></section><div class="setting-intro"><h3>${tr('usageTitle')}</h3><p>${tr('usageInfo')}</p>
     <select id="usage-scope" aria-label="${tr('usage')}">${option('all',tr('usageAll'))}${option('here',tr('usageHere'))}</select></div><div id="usage-results">${notice(tr('wait'))}</div>`;
   else if (tab === 'memory') contents = memoryPanel();
   else contents = panel[tab]();
@@ -469,7 +471,7 @@ function settings(tab = 'connections') {
     ${tabs.map(([id,symbol]) => button('setting-tab', icon(symbol) + tr(id), id, '', `aria-pressed="${tab === id}"`)).join('')}</nav>
     <div id="settings-panel" class="settings-panel">${contents}</div></div>`, 'wide settings');
   if (tab === 'connections') loadProviders(current);
-  if (tab === 'usage') loadUsage(current);
+  if (tab === 'usage') {loadUsage(current); showQuota();}
   if (tab === 'memory') {
     const form = $('memory-form');
     form.addEventListener('submit', event => {
@@ -645,10 +647,15 @@ async function assignModel(id) {
   const token = ++dialogVersion;
   setModal(tr('chooseModel'), notice(tr('wait')));
   try {
-    if (!providerData) providerData = await api('providers');
-    if (token !== dialogVersion || !modal.open) return;
     const current = model(id), selected = family(current) ?? '';
-    const configured = providerData.providers.filter(item => item.enabled || item.id === selected);
+    const [live,available] = await Promise.all([api('monitor').catch(()=>({models:[]})),providerData || api('providers')]);
+    providerData=available;
+    if (token !== dialogVersion || !modal.open) return;
+    const configured = providerData.providers.map(entry=>{
+      const merged=new Map(entry.models.map(m=>[m.id,m]));
+      for(const item of live.models) if(item.id.startsWith(entry.id+':')) merged.set(item.id,item);
+      return {...entry,models:[...merged.values()]};
+    }).filter(item => item.enabled || item.id === selected);
     setModal(tr('chooseModel'), `<form class="form"><div class="profile-hero">${avatar(id,52)}<div><h3>${esc(name(id))}</h3><small>${esc(role(id))}</small></div></div>
       <label class="field">${tr('provider')}<select name="provider">${option('',tr('noModel'), !selected)}
       ${configured.map(item => option(item.id,item.name ?? providerNames[item.id], selected === item.id)).join('')}</select></label>
@@ -663,11 +670,12 @@ async function assignModel(id) {
       $('model-presets').hidden = !listed.length;
       $('model-variant').hidden = !item;
       $('model-bulk').hidden = !item;
-      preset.innerHTML = option('', '—') + listed.map(entry => {
+      preset.innerHTML = (listed.some(m=>m.id===selector.value)?'':option('', '—')) + listed.map(entry => {
         const value = entry.id === selector.value ? '' : entry.id.startsWith(selector.value + ':') ? entry.id.slice(selector.value.length + 1) : entry.id;
         return option(value,entry.name ?? value);
       }).join('');
       preset.value = variant.value;
+      if(!variant.value && listed.length && !listed.some(m=>m.id===selector.value)){preset.selectedIndex=1;variant.value=preset.value;}
     };
     variant.value = current?.includes(':') ? current.slice(current.indexOf(':') + 1) : '';
     selector.addEventListener('change', () => {
@@ -675,6 +683,7 @@ async function assignModel(id) {
       update();
     });
     preset.addEventListener('change', () => { variant.value = preset.value; });
+    variant.addEventListener('input',()=>{preset.value=variant.value});
     update();
     submit(form, async () => {
       const value = selector.value ? selector.value + (variant.value.trim() ? ':' + variant.value.trim() : '') : null;
@@ -910,3 +919,29 @@ api('state').then(data => {
   useState(data);
   return switchTo(state.groups[0]);
 }).catch(showError);
+
+async function showQuota(){
+  const box=$('quota-live');
+  if(!modal.open||!box||box.dataset.pending)return;
+  const en=language==='en';
+  box.dataset.pending='1';
+  if(!box.childNodes.length)box.textContent=tr('wait');
+  try{
+    const data=await api('monitor');
+    if(!box.isConnected)return;
+    const time=v=>new Date(v*1000).toLocaleString(en?'en-GB':'tr-TR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+    const rows=data.quotas.slice();
+    for(const provider of ['codex','gemini','claude','copilot','openrouter']){
+      if(!rows.some(x=>x.provider===provider))rows.push({provider,label:'',remaining:null});
+    }
+    box.innerHTML='<h3>'+(en?'Remaining allowance':'Kalan kota')+'</h3><small>'+(en?'Auto-refresh every minute while open · ':'Ekran açıkken dakikada bir yenilenir · ')+time(data.checked)+'</small>'+rows.map(r=>{
+      const valid=Number.isFinite(r.remaining);
+      const title=esc(providerNames[r.provider]??r.provider);
+      const fallback=r.provider==='claude'?(en?'Check /usage in Claude Code':'Claude Code içinde /usage'):(en?'No quota reported':'Kota bilgisi yok');
+      return '<div class="qrow"><div><b>'+title+'</b> '+esc(r.label||'')+'</div><strong>'+(valid?Math.round(r.remaining)+'%':fallback)+'</strong>'+(valid?'<progress max="100" value="'+r.remaining+'"></progress>':'')+(r.reset?'<small>'+(en?'Resets ':'Yenilenme ')+time(r.reset)+'</small>':'')+'</div>'
+    }).join('');
+  }catch{box.textContent=en?'Quota unavailable':'Kota bilgisi alınamadı'}
+  finally{delete box.dataset.pending}
+}
+setInterval(()=>{if(!document.hidden)showQuota()},61000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)showQuota()});

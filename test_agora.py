@@ -19,6 +19,23 @@ class AgoraTests(unittest.TestCase):
         self.call('mode',auto=True,limit=3)
     def call(self,op,**args):
         return a.api(op,dict(id=self.k,**args))
+    def test_document_round(self):
+        import base64
+        encoded=base64.b64encode(('Background material. '*1300+'Orchid code AMBER742.').encode()).decode()
+        doc=self.call('doc_upload',name='reference.txt',data=encoded)
+        with patch.object(a.documents,'context',wraps=a.documents.context) as retrieve, patch.object(a,'infer',return_value='ok') as generate:
+            r=self.call('send',t='@herkes Orchid code?',docs=[doc['id']])
+            for _ in range(3):
+                self.call('turn',key=r['key'])
+            self.assertEqual(retrieve.call_count,1)
+            self.assertEqual(generate.call_count,3)
+            for invocation in generate.call_args_list:
+                request=invocation.args[1]
+                self.assertIn('AMBER742',request)
+                self.assertLessEqual(len(request.split('<excerpts>')[1].split('</excerpts>')[0]),4202)
+            self.assertNotIn('AMBER742',str(self.call('history')))
+            self.call('doc_delete',doc=doc['id'])
+            self.assertFalse(self.call('docs'))
     def test_direct(self):
         with patch.object(a,'infer',return_value='merhaba'):
             r=self.call('send',t='@Sokrates Selam')
