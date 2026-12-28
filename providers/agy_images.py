@@ -300,7 +300,7 @@ def infer(variant, prompt, images, lock, is_active, run):
                         'fs': {'readTextFile': False, 'writeTextFile': False},
                         'terminal': False,
                     },
-                    'clientInfo': {'name': 'agora', 'version': '1.3.1'},
+                    'clientInfo': {'name': 'agora', 'version': '1.3.2'},
                 },
             })
             init_result = _wait_response(req_id)

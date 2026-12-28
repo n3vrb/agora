@@ -10,7 +10,7 @@ Windows x64 üzerinde PowerShell 7, Python 3.11 veya üzeri, Node.js ve npm, Rus
 pwsh -File .\desktop\build.ps1
 ```
 
-Yükleyici `desktop/dist/Agora_1.3.1_x64-setup.exe` yoluna yazılır. Yalnızca uygulama ve yerel hizmetin yürütülebilir dosyalarını derlemek için `-SkipBundle` ekleyin. Bu iki dosya `desktop/work/target/x86_64-pc-windows-msvc/release/` altında birlikte çalışır.
+Yükleyici `desktop/dist/Agora_1.3.2_x64-setup.exe` yoluna yazılır. Yalnızca uygulama ve yerel hizmetin yürütülebilir dosyalarını derlemek için `-SkipBundle` ekleyin. Bu iki dosya `desktop/work/target/x86_64-pc-windows-msvc/release/` altında birlikte çalışır.
 
 ## Kullanım
 

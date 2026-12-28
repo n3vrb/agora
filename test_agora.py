@@ -367,13 +367,13 @@ class GroupFeelTests(unittest.TestCase):
         self.assertNotIn('REACT:',request)
         self.assertEqual((result['m']['t'],result['reactions']),('Olur.',[]))
     def test_emoji_only_replaces_pass(self):
-        with patch.object(a,'infer',side_effect=['Bir\nNEXT: Atlas','İki\nNEXT: Atlas','Üç\nNEXT: Karpathy','REACT: 😂 Atlas','Sence?']):
+        with patch.object(a,'infer',side_effect=['Bir\nNEXT: Atlas','İki\nNEXT: Karpathy','Üç\nNEXT: Karpathy','REACT: 😂 Atlas','Sence?']):
             self.call('mode',auto=True,limit=6)
             r=self.call('send',t='Fikir?')
             for _ in range(3):last=self.call('turn',key=r['key'])
             self.assertEqual(last['next'],7)
             result=self.call('turn',key=r['key'])
-            self.assertEqual((result['ms'],result['reactions']),([],[dict(at=3,r={'😂':[7]})]))
+            self.assertEqual((result['ms'],result['reactions']),([],[dict(at=2,r={'😂':[7]})]))
             self.assertNotIn('m',result)
             self.assertNotIn('next',self.call('turn',key=r['key']))
         self.assertEqual([m['t'] for m in self.call('history')],['Fikir?','Bir','İki','Üç','Sence?'])
@@ -417,7 +417,32 @@ class GroupFeelTests(unittest.TestCase):
             with a.LOCK:
                 for i in r['wave']:runs.append(a.run_api('turn',dict(id=self.k,key=r['key'],i=i)))
             for turn in runs:a.perform_turn(*turn)
-        self.assertEqual(self.call('history')[0]['r'],{'👍':[7,0]})
+        self.assertEqual(self.call('history')[0]['r'],{'👍':[7,9]})
+    def test_a_round_answers_first_and_doubts_at_most_once(self):
+        # 0 Sokrates and 5 Diogenes are written to question and object.
+        self.assertTrue(a.is_doubter(0) and a.is_doubter(5) and not a.is_doubter(7))
+        self.assertEqual(a.assign_jobs([0,5,9,7],3),([9,7,0],{9:'answer',7:'build',0:'doubt'}))
+        self.assertEqual(a.assign_jobs([5,9,7],2),([9,7],{9:'answer',7:'build'}))
+        self.assertEqual(a.assign_jobs([9,7,8],3)[1],{9:'answer',7:'build',8:'doubt'})
+        self.assertEqual(a.assign_jobs([0,5],2),([0,5],{}))
+        self.assertEqual(a.assign_jobs([0,9],1),([0],{}))
+        with patch.object(a,'infer',return_value='Olur.\nNEXT: Karpathy') as model:
+            self.call('mode',auto=True,limit=6)
+            r=self.call('send',t='Neden uzak?')
+            for _ in range(4):self.call('turn',key=r['key'])
+        asked=[c.args[1] for c in model.call_args_list]
+        self.assertIn('ilk ve asıl cevabı sen',asked[0])
+        self.assertIn('bir adım büyüt',asked[1])
+        self.assertIn('zayıf noktayı',asked[2])
+        self.assertIn('Yeni itiraz açma',asked[3])
+        self.assertIn('elinde kalacak',a.discussion(7,[7,9],'close'))
+    def test_replies_quote_who_they_answer(self):
+        seen=[dict(i=-1,t='?'),dict(i=9,t='bir'),dict(i=0,t='iki'),dict(i=7,t='üç')]
+        quote=lambda text:a.quoted_message(text,seen,8)
+        self.assertEqual([quote('Atlas haklı, Sokrates değil'),quote('Sokrates, olur'),quote('Karpathy, olur'),quote('Bence olur')],[1,2,None,None])
+    def test_user_is_not_called_user(self):
+        for said,kept in (('Kullanıcı, istersen dene.','İstersen dene.'),('Kullanıcı arayüzü zor.','Kullanıcı arayüzü zor.')):
+            self.assertEqual(self.solo(said)[0]['m']['t'],kept)
     def test_people_in_files_are_not_the_user(self):
         messages=[dict(i=-1,t='Merhaba',q=None,ts=1)]
         for language,rule in (('tr','kullanıcıya onların adıyla seslenme'),('en','Never call the user by such a name')):
